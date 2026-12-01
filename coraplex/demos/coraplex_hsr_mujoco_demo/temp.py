@@ -14,9 +14,7 @@ from pathlib import Path
 
 from coraplex.demonstrations import RobotDemonstration
 from coraplex.plans.context_extensions import RobotAccess
-from coraplex.plans.executors import RealRobotPlanExecutor
-from coraplex.querying.grasp_closeness import GraspsByCloseness
-from coraplex.robot_plans.actions.core.pick_up import PickUpAction
+from coraplex.plans.executors import RealRobotPlanExecutor, KinematicallySimulatedPlanExecutor
 from coraplex.robot_plans.actions.core.robot_body import ParkArmsAction, MoveTorsoAction
 from cramph.composites import Sequence
 from cramph.statechart import Statechart
@@ -25,18 +23,10 @@ from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnvironment
 from semantic_digital_twin.robots.hsrb import HSRB
-from semantic_digital_twin.semantic_annotations.semantic_annotations import Milk
-from semantic_digital_twin.specifications.connections import (
-    Connection6DoFSpecification,
-)
-from semantic_digital_twin.specifications.kinematic_structure_entities import (
-    BodySpecification,
-)
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from typing_extensions import TYPE_CHECKING
 
-from test.semantic_digital_twin_test.test_adapters.test_multi_sim import headless
 
 if TYPE_CHECKING:
     from coraplex.plans.executors import PlanExecutor
@@ -93,14 +83,14 @@ class MilkPickUpDemonstration(RobotDemonstration):
     Name of the node this demonstration registers.
     """
 
-    executor_type: type[PlanExecutor] = RealRobotPlanExecutor
+    executor_type: type[PlanExecutor] = KinematicallySimulatedPlanExecutor
     """
     The executor running the plan, which drives the real robot.
     """
 
     map_T_scene: HomogeneousTransformationMatrix = field(
         default_factory=lambda: HomogeneousTransformationMatrix.from_xyz_rpy(
-            x=0.387, y=0.040, yaw=-0.0594
+            x=0.387, y=1.40, yaw=-0.0594
         )
     )
     """

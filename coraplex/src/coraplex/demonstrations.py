@@ -280,24 +280,33 @@ class RobotDemonstration(ABC):
         merge the scene into it unless :meth:`is_scene_populated` finds it there
         already.
 
-        The scene's root is fixed at :attr:`map_T_scene` to the root of the fetched
-        world, which is the map frame the robot localizes in.
+        The scene is merged in by :meth:`merge_scene`.
 
         :return: The world the controller serves, holding the scene.
         """
         world = self.ros_session.fetch_world()
         WorldSynchronizer(_world=world, node=self.ros_session.node)
         if not self.is_scene_populated(world):
-            scene = self.build_scene()
-            world.merge_world(
-                scene,
-                root_connection=FixedConnection(
-                    parent=world.root,
-                    child=scene.root,
-                    parent_T_connection_expression=self.map_T_scene,
-                ),
-            )
+            self.merge_scene(world)
         return world
+
+    def merge_scene(self, world: World) -> None:
+        """
+        Merge the scene of :meth:`build_scene` into ``world``, its root fixed at
+        :attr:`map_T_scene` to the root of ``world``, which is the map frame the robot
+        localizes in.
+
+        :param world: The world the scene is merged into.
+        """
+        scene = self.build_scene()
+        world.merge_world(
+            scene,
+            root_connection=FixedConnection(
+                parent=world.root,
+                child=scene.root,
+                parent_T_connection_expression=self.map_T_scene,
+            ),
+        )
 
     def acquire_world(self) -> World:
         """

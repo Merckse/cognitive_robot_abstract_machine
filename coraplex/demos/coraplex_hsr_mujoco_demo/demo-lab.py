@@ -16,7 +16,10 @@ import mujoco
 import numpy as np
 from coraplex.demonstrations import RobotDemonstration
 from coraplex.plans.context_extensions import RobotAccess
-from coraplex.plans.executors import PhysicallySimulatedPlanExecutor
+from coraplex.plans.executors import (
+    PhysicallySimulatedPlanExecutor,
+    KinematicallySimulatedPlanExecutor,
+)
 from coraplex.robot_plans.actions.core.navigation import NavigateAction
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
@@ -51,6 +54,8 @@ from semantic_digital_twin.specifications.semantic_annotations import (
     SemanticAnnotationWithRootSpecification,
 )
 from semantic_digital_twin.specifications.worlds import WorldSpecification
+from semantic_digital_twin.world import World
+from semantic_digital_twin.world_description.connections import Connection6DoF
 from semantic_digital_twin.world_description.contact import ContactParameters
 from typing_extensions import TYPE_CHECKING
 
@@ -60,7 +65,6 @@ if TYPE_CHECKING:
     from coraplex.plans.executors import PlanExecutor
     from cramph.context import ContextExtension, StatechartContext
     from semantic_digital_twin.robots.robot_parts import AbstractRobot
-    from semantic_digital_twin.world import World
     from semantic_digital_twin.world_description.world_entity import Body
 
 # %% the scene
@@ -97,6 +101,11 @@ class SceneBody(StrEnum):
     The milk carton the plan carries, which marks whether the scene was already populated.
     """
 
+    KITCHEN_ROOT = "root"
+    """
+    The root of the kitchen, the frame the spots on its surfaces are given in.
+    """
+
 
 class HSRBBody(StrEnum):
     """
@@ -122,29 +131,30 @@ class SurfaceSpot:
 
     x: float
     """
-    Where the milk stands along the world's x axis, in meters.
+    Where the milk stands along the kitchen's x axis, in meters.
     """
 
     y: float
     """
-    Where the milk stands along the world's y axis, in meters.
+    Where the milk stands along the kitchen's y axis, in meters.
     """
 
     yaw: float
     """
-    Which way the milk faces in the world, which is the way the robot faces it there.
+    Which way the milk faces in the kitchen, which is the way the robot faces it there.
     """
 
     def compute_milk_pose(self, milk: Body) -> Pose:
         """
         :param milk: The body of the milk.
-        :return: The pose of ``milk`` in the world root at which its lowest point rests
-            on the surface.
+        :return: The pose of ``milk`` in the kitchen's root at which its lowest point
+            rests on the surface, wherever the kitchen lies in the world.
         """
         world = milk._world
+        kitchen_root = world.get_body_by_name(SceneBody.KITCHEN_ROOT)
         surface_box = (
             world.get_body_by_name(self.surface)
-            .collision.as_bounding_box_collection_in_frame(world.root)
+            .collision.as_bounding_box_collection_in_frame(kitchen_root)
             .bounding_box()
         )
         milk_box = milk.collision.as_bounding_box_collection_in_frame(
@@ -155,7 +165,7 @@ class SurfaceSpot:
             y=self.y,
             z=surface_box.max_z - milk_box.min_z,
             yaw=self.yaw,
-            reference_frame=world.root,
+            reference_frame=kitchen_root,
         )
 
 
@@ -179,7 +189,7 @@ class LabMilkTransportDemonstration(RobotDemonstration):
     Name of the node this demonstration registers.
     """
 
-    executor_type: type[PlanExecutor] = PhysicallySimulatedPlanExecutor
+    executor_type: type[PlanExecutor] = KinematicallySimulatedPlanExecutor
     """
     The executor running the plan, which performs it in the physics of
     :meth:`build_simulation`.
@@ -196,8 +206,8 @@ class LabMilkTransportDemonstration(RobotDemonstration):
         )
     )
     """
-    Where the HSR stands before the plan begins: on the floor between the counter and the
-    kitchen island.
+    Where the HSR stands in the kitchen before the plan begins: on the floor between the
+    counter and the kitchen island.
     """
 
     milk_start: SurfaceSpot = field(
@@ -217,6 +227,17 @@ class LabMilkTransportDemonstration(RobotDemonstration):
     )
     """
     Where the milk is set down: on the kitchen island, near the edge facing the counter.
+    """
+
+    map_T_scene: HomogeneousTransformationMatrix = field(
+        default_factory=lambda: HomogeneousTransformationMatrix.from_xyz_rpy(
+            x=0.387, y=0.040, yaw=-0.08
+        )
+    )
+    """
+    Where the kitchen lies in the map frame of the laser map ``apartment_master1``,
+    fitted to the walls and furniture of that map at laser height, 25 cm above the
+    floor.
     """
 
     standing_distance: float = 0.7
@@ -245,13 +266,34 @@ class LabMilkTransportDemonstration(RobotDemonstration):
     """
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=KitchenEnvironment())
+        return WorldSpecification(world_source=KitchenEnvironment(opacity=0.3))
 
     def robot_specification(self) -> RobotSpecification:
         return RobotSpecification(
             semantic_annotation_type=self.used_robot,
-            odometry_T_robot_start=self.robot_start,
+            odometry_T_robot_start=self.map_T_scene @ self.robot_start,
         )
+
+    def build_simulated_world(self) -> World:
+        """
+        Build the world of :meth:`RobotDemonstration.build_simulated_world` in the map
+        the real robot localizes in, with the kitchen merged in by
+        :meth:`RobotDemonstration.merge_scene` and its free bodies, such as the milk,
+        hanging from the map's root, the only place physics lets a body move freely.
+        """
+        world = World.create_with_root_body()
+        self.merge_scene(world)
+        kitchen_root = world.get_body_by_name(SceneBody.KITCHEN_ROOT)
+        free_bodies = [
+            connection.child
+            for connection in world.get_connections_by_type(Connection6DoF)
+            if connection.parent is kitchen_root
+        ]
+        with world.modify_world():
+            for free_body in free_bodies:
+                world.move_branch(free_body, world.root)
+        self.robot_specification().spawn(world)
+        return world
 
     def is_scene_populated(self, world: World) -> bool:
         return world.is_kinematic_structure_entity_in_world_by_name(SceneBody.MILK)
@@ -389,7 +431,7 @@ class LabMilkTransportDemonstration(RobotDemonstration):
 
 
 def main(
-    executor_type: type[PlanExecutor] = PhysicallySimulatedPlanExecutor,
+    executor_type: type[PlanExecutor] = KinematicallySimulatedPlanExecutor,
     collision_avoidance: bool = True,
     event_segmentation: bool = False,
     debug: bool = False,

@@ -30,6 +30,7 @@ from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     Point3,
     Pose,
+    Pose2D,
 )
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Pringles
@@ -91,7 +92,7 @@ class CylinderSize:
 # %% the demonstration
 
 
-@dataclass
+@dataclass(kw_only=True)
 class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
     """
     The HSR tidies up in the lab: after putting the cereal on the shelf as
@@ -166,26 +167,26 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             table,
         )
 
-    def create_steps(self, world: World, arm: Arm) -> list[StatechartNode | Match]:
+    def create_steps(self, *, world: World, arm: Arm) -> list[StatechartNode | Match]:
         """
         Differs from :meth:`LabCerealShelvingDemonstration.create_steps` in going on to drop
         the chips into the trash can and, if there is milk on the layer, to bring it to the
         table.
         """
         steps = [
-            *super().create_steps(world, arm),
-            *self.create_chips_disposal_steps(world, arm),
+            *super().create_steps(world=world, arm=arm),
+            *self.create_chips_disposal_steps(world=world, arm=arm),
         ]
         if self.milk_on_layer is not None:
             steps.extend(
                 self.create_milk_fetching_steps(
-                    world, self.find_layer_front(world), arm
+                    world=world, front=self.find_layer_front(world), arm=arm
                 )
             )
         return steps
 
     def create_chips_disposal_steps(
-        self, world: World, arm: Arm
+        self, *, world: World, arm: Arm
     ) -> list[StatechartNode]:
         """
         :param world: The world the plan is built in.
@@ -195,11 +196,13 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             letting go of the chips over its opening.
         """
         chips = world.get_semantic_annotation_by_name(TidyUpBody.CHIPS)
-        taking_pose = self.compute_reaching_pose(chips.root.global_pose)
-        [grasp] = GraspsByCloseness(chips, taking_pose, number_of_grasps=1)()
+        taking_pose = self.compute_reaching_pose(target_pose=chips.root.global_pose)
+        [grasp] = GraspsByCloseness(
+            graspable=chips, standing_position=taking_pose, number_of_grasps=1
+        )()
         trash_can = world.get_semantic_annotation_by_name(TidyUpBody.TRASH_CAN)
         dropping_pose = self.compute_reaching_pose(
-            world.transform(
+            target_pose=world.transform(
                 Pose.from_xyz_rpy(
                     yaw=self.trash_approach_yaw, reference_frame=trash_can.root
                 ),
@@ -207,20 +210,23 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             )
         )
         return [
-            *self.create_taking_steps(taking_pose, grasp, arm),
-            NavigateAction(target_location=self.compute_passage_pose(dropping_pose)),
-            NavigateAction(target_location=dropping_pose),
+            *self.create_taking_steps(standing_pose=taking_pose, grasp=grasp, arm=arm),
+            NavigateAction(
+                planar_goal_pose=self.compute_passage_pose(next_stop=dropping_pose)
+            ),
+            NavigateAction(planar_goal_pose=dropping_pose),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
             PlaceAction(
-                object_designator=chips,
-                target_location=self.compute_drop_pose(trash_can, grasp),
+                arm=arm,
+                graspable=chips,
+                goal_pose=self.compute_drop_pose(trash_can, grasp),
             ),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]
 
     def create_milk_fetching_steps(
-        self, world: World, front: LayerFront, arm: Arm
+        self, *, world: World, front: LayerFront, arm: Arm
     ) -> list[StatechartNode]:
         """
         :param world: The world the plan is built in.
@@ -231,12 +237,18 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             setting it down on the dining table at :attr:`milk_target`.
         """
         milk = world.get_semantic_annotation_by_name(SceneBody.MILK)
-        lining_up_pose = front.compute_standing_pose(self.shelf_lining_up_distance)
-        shelf_standing_pose = front.compute_standing_pose(self.shelf_standing_distance)
-        [grasp] = GraspsByCloseness(milk, shelf_standing_pose, number_of_grasps=1)()
+        lining_up_pose = front.compute_standing_pose(
+            distance=self.shelf_lining_up_distance
+        )
+        shelf_standing_pose = front.compute_standing_pose(
+            distance=self.shelf_standing_distance
+        )
+        [grasp] = GraspsByCloseness(
+            graspable=milk, standing_position=shelf_standing_pose, number_of_grasps=1
+        )()
         table = world.get_semantic_annotation_by_name(SceneBody.DINING_TABLE).root
         setting_down_pose = self.compute_reaching_pose(
-            world.transform(
+            target_pose=world.transform(
                 Pose.from_xyz_rpy(
                     x=self.milk_target.x,
                     y=self.milk_target.y,
@@ -251,17 +263,20 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             yaw=GraspApproach(grasp).compute_object_yaw(self.milk_target.yaw),
         ).compute_resting_pose(table, milk.root)
         return [
-            NavigateAction(target_location=self.compute_passage_pose(lining_up_pose)),
-            NavigateAction(target_location=lining_up_pose),
-            NavigateAction(target_location=shelf_standing_pose),
-            PickUpAction(grasp=grasp, arm=arm),
+            NavigateAction(
+                planar_goal_pose=self.compute_passage_pose(next_stop=lining_up_pose)
+            ),
+            NavigateAction(planar_goal_pose=lining_up_pose),
+            NavigateAction(planar_goal_pose=shelf_standing_pose),
+            PickUpAction(grasp_candidate=grasp, arm=arm),
             ParkArmsAction(arms=[arm]),
-            NavigateAction(target_location=lining_up_pose),
-            NavigateAction(target_location=setting_down_pose),
+            NavigateAction(planar_goal_pose=lining_up_pose),
+            NavigateAction(planar_goal_pose=setting_down_pose),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
             PlaceAction(
-                object_designator=milk,
-                target_location=world.transform(milk_on_table, world.root),
+                arm=arm,
+                graspable=milk,
+                goal_pose=world.transform(milk_on_table, world.root),
             ),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
@@ -295,17 +310,17 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             world.root,
         )
 
-    def compute_passage_pose(self, next_stop: Pose) -> Pose:
+    def compute_passage_pose(self, *, next_stop: Pose2D) -> Pose2D:
         """
         :param next_stop: Where the robot drives on to, in the map frame.
         :return: Where the robot's base passes :attr:`middle_wall_passage`, facing
             ``next_stop``, in the map frame.
         """
         passage_x, passage_y = (self.map_T_scene @ self.middle_wall_passage).to_np()[:2]
-        next_x, next_y = next_stop.to_np()[:2, 3]
-        return Pose.from_xyz_rpy(
-            x=passage_x,
-            y=passage_y,
+        next_x, next_y = float(next_stop.x), float(next_stop.y)
+        return Pose2D.from_xy_yaw(
+            x=float(passage_x),
+            y=float(passage_y),
             yaw=float(np.arctan2(next_y - passage_y, next_x - passage_x)),
             reference_frame=next_stop.reference_frame,
         )

@@ -16,7 +16,6 @@ from pathlib import Path
 import mujoco
 import numpy as np
 from coraplex.demonstrations import RobotDemonstration
-from coraplex.locations.base import Location
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.plans.executors import (
     KinematicallySimulatedPlanExecutor,
@@ -34,6 +33,7 @@ from krrood.patterns.path_enumeration import PathEnumeration
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     Pose,
+    Pose2D,
 )
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.collision_checking.collision_rules import (
@@ -44,6 +44,7 @@ from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnv
 from semantic_digital_twin.robots.hsrb import HSRB
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Cereal,
+    Floor,
     Food,
     Milk,
     ShelfLayer,
@@ -59,7 +60,7 @@ from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.connections import Connection6DoF
 from semantic_digital_twin.world_description.contact import ContactParameters
-from typing_extensions import TYPE_CHECKING
+from typing_extensions import TYPE_CHECKING, Iterable
 
 if TYPE_CHECKING:
     from coraplex.plans.executors import PlanExecutor
@@ -291,7 +292,7 @@ class Footprint:
 # %% the front of a shelf layer
 
 
-@dataclass
+@dataclass(kw_only=True)
 class LayerFront:
     """
     The front of a shelf layer in a cabinet, the edge of the layer the cabinet's opening
@@ -349,7 +350,7 @@ class LayerFront:
         )
         return center + depth.nearest * self.inward_direction
 
-    def compute_standing_pose(self, distance: float) -> Pose:
+    def compute_standing_pose(self, *, distance: float) -> Pose2D:
         """
         :param distance: How far the robot's base stands before the front edge, in
             meters.
@@ -360,21 +361,17 @@ class LayerFront:
         world = surface._world
         x, y = self.middle - distance * self.inward_direction
         inward_x, inward_y = self.inward_direction
-        standing_above_the_floor = world.transform(
-            Pose.from_xyz_rpy(
-                x=x,
-                y=y,
-                yaw=float(np.arctan2(inward_y, inward_x)),
-                reference_frame=surface,
-            ),
-            world.root,
-        )
-        return (
-            HomogeneousTransformationMatrix.from_xyz_rpy(
-                z=-float(standing_above_the_floor.z), reference_frame=world.root
+        return Pose2D.from_pose(
+            world.transform(
+                Pose.from_xyz_rpy(
+                    x=x,
+                    y=y,
+                    yaw=float(np.arctan2(inward_y, inward_x)),
+                    reference_frame=surface,
+                ),
+                world.root,
             )
-            @ standing_above_the_floor.homogeneous_matrix
-        ).pose
+        )
 
 
 # %% the way a hand holds an object
@@ -404,8 +401,8 @@ class GraspApproach:
 # %% where on the layer a held object can be put
 
 
-@dataclass
-class PlacePosesOnShelfLayer(Location):
+@dataclass(kw_only=True)
+class PlacePosesOnShelfLayer(Iterable[Pose]):
     """
     The poses at which a held object can be set down on a shelf layer: on free space of
     the layer and wholly on it, turned so that the hand holding it points into the
@@ -430,7 +427,19 @@ class PlacePosesOnShelfLayer(Location):
     holding it, in meters.
     """
 
-    def candidates(self) -> Iterator[Pose]:
+    number_of_samples: int = 2000
+    """
+    How many points of the layer's free surface are sampled at most.
+    """
+
+    def __iter__(self) -> Iterator[Pose]:
+        """
+        :return: The place poses, the one nearest the middle of the front edge first.
+
+        .. warning::
+            Must stay a generator, so nothing is sampled before the first ``next``:
+            EQL's ``variable`` calls :func:`iter` on its domain while the plan is built.
+        """
         layer = self.front.layer
         surface = layer.supporting_surface
         world = surface._world
@@ -509,7 +518,7 @@ class PlacePosesOnShelfLayer(Location):
 # %% the demonstration
 
 
-@dataclass
+@dataclass(kw_only=True)
 class LabCerealShelvingDemonstration(RobotDemonstration):
     """
     The HSR takes the cereal from the dining table, carries it to the cupboard across
@@ -624,7 +633,7 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         freely.
         """
         world = World.create_with_root_body()
-        self.merge_scene(world)
+        self.merge_scene(world=world)
         free_bodies = [
             connection.child
             for connection in world.get_connections_by_type(Connection6DoF)
@@ -686,8 +695,9 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
     def acquire_world(self) -> World:
         """
         Obtain the world as :meth:`RobotDemonstration.acquire_world` does, in which the
-        whole HSR may touch the food throughout the run: physics never counts a carried
-        object as held, so avoiding the one in the hand would push the base away from it.
+        whole HSR may touch the food throughout the run, as physics never counts a carried
+        object as held, so avoiding the one in the hand would push the base away from it,
+        and the whole HSR may touch the kitchen's floors.
         """
         world = super().acquire_world()
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
@@ -698,6 +708,15 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
                     body_group_b=[
                         food.root
                         for food in world.get_semantic_annotations_by_type(Food)
+                    ],
+                )
+            )
+            world.collision_manager.add_ignore_collision_rule(
+                AllowCollisionBetweenGroups(
+                    body_group_a=robot.bodies_with_collision,
+                    body_group_b=[
+                        floor.root
+                        for floor in world.get_semantic_annotations_by_type(Floor)
                     ],
                 )
             )
@@ -716,19 +735,25 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         )
 
     def build_context_extensions(self, world: World) -> list[ContextExtension]:
-        return [RobotAccess(world.get_semantic_annotations_by_type(self.used_robot)[0])]
+        return [
+            RobotAccess(
+                robot=world.get_semantic_annotations_by_type(self.used_robot)[0]
+            )
+        ]
 
     def build_statechart(self, context: StatechartContext) -> Statechart:
         """
         Run the steps of :meth:`create_steps` one after the other, see
         :meth:`RobotDemonstration.build_statechart`.
         """
-        [arm] = context.require_extension(RobotAccess).robot.all_arms
+        [arm] = context.require_extension(extension_type=RobotAccess).robot.all_arms
         statechart = Statechart(context=context)
-        statechart.add_node(Sequence(nodes=self.create_steps(context.world, arm)))
+        statechart.add_node(
+            node=Sequence(nodes=self.create_steps(world=context.world, arm=arm))
+        )
         return statechart
 
-    def create_steps(self, world: World, arm: Arm) -> list[StatechartNode | Match]:
+    def create_steps(self, *, world: World, arm: Arm) -> list[StatechartNode | Match]:
         """
         :param world: The world the plan is built in.
         :param arm: The arm that carries the objects.
@@ -738,7 +763,7 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         return [
             ParkArmsAction(arms=[arm]),
             *self.create_cereal_shelving_steps(
-                world, self.find_layer_front(world), arm
+                world=world, front=self.find_layer_front(world), arm=arm
             ),
         ]
 
@@ -751,7 +776,7 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         return LayerFront(layer=self.find_target_layer(cupboard), cabinet=cupboard)
 
     def create_cereal_shelving_steps(
-        self, world: World, front: LayerFront, arm: Arm
+        self, *, world: World, front: LayerFront, arm: Arm
     ) -> list[StatechartNode | Match]:
         """
         :param world: The world the plan is built in.
@@ -763,30 +788,35 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
             cupboard.
         """
         cereal = world.get_semantic_annotation_by_name(SceneBody.CEREAL)
-        taking_pose = self.compute_reaching_pose(cereal.root.global_pose)
-        [grasp] = GraspsByCloseness(cereal, taking_pose, number_of_grasps=1)()
-        lining_up_pose = front.compute_standing_pose(self.shelf_lining_up_distance)
+        taking_pose = self.compute_reaching_pose(target_pose=cereal.root.global_pose)
+        [grasp] = GraspsByCloseness(
+            graspable=cereal, standing_position=taking_pose, number_of_grasps=1
+        )()
+        lining_up_pose = front.compute_standing_pose(
+            distance=self.shelf_lining_up_distance
+        )
         return [
-            *self.create_taking_steps(taking_pose, grasp, arm),
-            NavigateAction(target_location=lining_up_pose),
+            *self.create_taking_steps(standing_pose=taking_pose, grasp=grasp, arm=arm),
+            NavigateAction(planar_goal_pose=lining_up_pose),
             NavigateAction(
-                target_location=front.compute_standing_pose(
-                    self.shelf_standing_distance
+                planar_goal_pose=front.compute_standing_pose(
+                    distance=self.shelf_standing_distance
                 )
             ),
             a(PlaceAction)(
-                object_designator=cereal,
-                target_location=variable(
+                arm=arm,
+                graspable=cereal,
+                goal_pose=variable(
                     Pose,
                     domain=PlacePosesOnShelfLayer(front=front, grasp=grasp),
                 ),
             ),
             ParkArmsAction(arms=[arm]),
-            NavigateAction(target_location=lining_up_pose),
+            NavigateAction(planar_goal_pose=lining_up_pose),
         ]
 
     def create_taking_steps(
-        self, standing_pose: Pose, grasp: GraspCandidate, arm: Arm
+        self, *, standing_pose: Pose2D, grasp: GraspCandidate, arm: Arm
     ) -> list[StatechartNode]:
         """
         :param standing_pose: Where the robot's base stands at the table.
@@ -796,9 +826,9 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
             raised, and parking the arm with the torso lowered to carry it.
         """
         return [
-            NavigateAction(target_location=standing_pose),
+            NavigateAction(planar_goal_pose=standing_pose),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
-            PickUpAction(grasp=grasp, arm=arm),
+            PickUpAction(grasp_candidate=grasp, arm=arm),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]
@@ -815,19 +845,21 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         )
         return layers[self.target_layer_index]
 
-    def compute_reaching_pose(self, target_pose: Pose) -> Pose:
+    def compute_reaching_pose(self, *, target_pose: Pose) -> Pose2D:
         """
         :param target_pose: What the robot reaches for, in the world frame.
         :return: Where the robot's base stands on the floor to reach ``target_pose``,
             :attr:`standing_distance` behind it along its x axis and facing along that
             axis.
         """
-        return (
-            target_pose.homogeneous_matrix
-            @ HomogeneousTransformationMatrix.from_xyz_rpy(
-                x=-self.standing_distance, z=-float(target_pose.z)
-            )
-        ).pose
+        return Pose2D.from_pose(
+            (
+                target_pose.homogeneous_matrix
+                @ HomogeneousTransformationMatrix.from_xyz_rpy(
+                    x=-self.standing_distance
+                )
+            ).pose
+        )
 
 
 def main(

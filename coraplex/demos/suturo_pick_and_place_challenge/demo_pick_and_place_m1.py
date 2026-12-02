@@ -37,9 +37,11 @@ from semantic_digital_twin.semantic_annotations.mixins import HasRootBody
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Floor,
     DiningTable,
+    TrashCan,
 )
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
+from semantic_digital_twin.world_description.connections import FixedConnection
 
 if TYPE_CHECKING:
     from coraplex.plans.executors import PlanExecutor
@@ -47,6 +49,7 @@ if TYPE_CHECKING:
     from krrood.entity_query_language.core.variable import Variable
     from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
     from semantic_digital_twin.world import World
+    from semantic_digital_twin.world_description.world_entity import Body
 
 # %% the scene
 
@@ -104,6 +107,14 @@ class NavigationDemonstration(RobotDemonstration):
     Where the HSR stands before the plan begins.
     """
 
+    trash_can_spot: Pose2D = field(
+        default_factory=lambda: Pose2D.from_xy_yaw(x=2.4, y=4.85)
+    )
+    """
+    Where the trash can stands: in the office, against the middle wall just south of the
+    dining table, with room east of it for the robot.
+    """
+
     obstacle_clearance: float = 0.1
     """
     How much further than its base radius the HSR keeps away from furniture and walls, in
@@ -122,6 +133,46 @@ class NavigationDemonstration(RobotDemonstration):
     def is_scene_populated(self, world: World) -> bool:
         return world.is_kinematic_structure_entity_in_world_by_name(
             SceneBody.KITCHEN_SURFACE
+        )
+
+    def populate_scene(self, world: World) -> None:
+        """
+        Unlike :meth:`RobotDemonstration.populate_scene`, moves the trash can to
+        :attr:`trash_can_spot`, next to the dining table.
+        """
+        [trash_can] = world.get_semantic_annotations_by_type(TrashCan)
+        with world.modify_world():
+            world.remove_connection(trash_can.root.parent_connection)
+            world.add_connection(
+                FixedConnection(
+                    parent=world.root,
+                    child=trash_can.root,
+                    parent_T_connection_expression=self._compute_floor_transform(
+                        self.trash_can_spot, trash_can.root
+                    ),
+                )
+            )
+
+    @staticmethod
+    def _compute_floor_transform(
+        spot: Pose2D, body: Body
+    ) -> HomogeneousTransformationMatrix:
+        """
+        :param spot: Where on the floor `body` stands, and which way it faces.
+        :param body: A body with collision geometry, standing upright.
+        :return: The pose of `body` in the world frame that puts the bottom of its
+            collision geometry onto the floor at `spot`.
+        """
+        world = body._world
+        body_box = body.collision.as_bounding_box_collection_in_frame(
+            body
+        ).bounding_box()
+        return HomogeneousTransformationMatrix.from_xyz_rpy(
+            x=spot.x,
+            y=spot.y,
+            z=-body_box.min_z,
+            yaw=spot.yaw,
+            reference_frame=world.root,
         )
 
     def acquire_world(self) -> World:

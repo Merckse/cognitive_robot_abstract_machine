@@ -118,6 +118,7 @@ from perception.robot.shelf_ontology import (
     Snack,
     Soda,
 )
+from speech.say_action import SayAction
 
 if TYPE_CHECKING:
     from coraplex.plans.executors import PlanExecutor
@@ -1164,6 +1165,43 @@ class RobotVoice(LoggingVoice):
         publisher.publish(message)
 
 
+# %% what the robot says right before it acts
+
+
+class Announcement(StrEnum):
+    """
+    What the HSR says through :class:`SayAction` right before it starts an action, with
+    ``{object_name}`` filled in with the spoken name of the object it handles.
+    """
+
+    DRIVING_TO_DINING_TABLE = "I will drive to the dining table."
+    """
+    Before the HSR drives along a planned path to the dining table.
+    """
+
+    PICKING_UP = "I will pick up the {object_name}."
+    """
+    Before the HSR picks up an object from the dining table.
+    """
+
+    PLACING_ON_SHELF = "I will put the {object_name} on the shelf."
+    """
+    Before the HSR sets the object it holds down on a shelf layer.
+    """
+
+    THROWING_AWAY = "I will throw the {object_name} into the trash can."
+    """
+    Before the HSR lets go of the object it holds over the trash can.
+    """
+
+    def about(self, *, object_name: str) -> str:
+        """
+        :param object_name: The spoken name of the object the action handles.
+        :return: The announcement about ``object_name``.
+        """
+        return self.format(object_name=object_name)
+
+
 # %% what the robot makes of what it sees
 
 
@@ -1787,7 +1825,10 @@ class PickAndPlaceDemonstration(RobotDemonstration):
             world=world,
             steps=[
                 *self.create_taking_steps(
-                    standing_pose=cereal_taking_pose, grasp=cereal_grasp, arm=arm
+                    standing_pose=cereal_taking_pose,
+                    grasp=cereal_grasp,
+                    arm=arm,
+                    object_name=clearing.shelved_object.spoken_class_name,
                 ),
                 NavigateAction(planar_goal_pose=lining_up_pose),
             ],
@@ -1813,10 +1854,16 @@ class PickAndPlaceDemonstration(RobotDemonstration):
                 grasp=cereal_grasp,
                 arm=arm,
                 lining_up_pose=lining_up_pose,
+                object_name=clearing.shelved_object.spoken_class_name,
             ),
         )
         self.execute_steps(
-            world=world, steps=self.create_discarding_steps(world=world, arm=arm)
+            world=world,
+            steps=self.create_discarding_steps(
+                world=world,
+                arm=arm,
+                object_name=clearing.discarded_object.spoken_class_name,
+            ),
         )
 
     def create_object_survey(self, *, world: World) -> ObjectSurvey:
@@ -1842,14 +1889,15 @@ class PickAndPlaceDemonstration(RobotDemonstration):
     def create_table_approach_steps(self, *, world: World) -> list[StatechartNode]:
         """
         :param world: The world the plan is performed in.
-        :return: The steps lowering the torso, parking the arm, driving along a planned
-            path to :attr:`table_viewing_spot`, and raising the torso to look at the
-            dining table.
+        :return: The steps lowering the torso, parking the arm, saying where the robot
+            drives, driving along a planned path to :attr:`table_viewing_spot`, and
+            raising the torso to look at the dining table.
         """
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
         return [
             MoveTorsoAction(torso_state=TorsoState.LOW),
             ParkArmsAction(arms=robot.all_arms),
+            SayAction(sentence=Announcement.DRIVING_TO_DINING_TABLE),
             PathPlanningNavigateAction(
                 planar_goal_pose=Pose2D.from_xy_yaw(
                     x=self.table_viewing_spot.x,
@@ -1997,6 +2045,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         grasp: GraspCandidate,
         arm: Arm,
         lining_up_pose: Pose2D,
+        object_name: str,
     ) -> list[StatechartNode | Match]:
         """
         :param cereal: The cereal the robot holds.
@@ -2004,15 +2053,19 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         :param grasp: The grasp the cereal is held by.
         :param arm: The arm that holds the cereal.
         :param lining_up_pose: Where the robot lines up with the cupboard's opening.
-        :return: The steps driving up to the cupboard, setting the cereal down at the
-            first of the :class:`PlacePosesOnShelfLayer` that succeeds, and backing away
-            to ``lining_up_pose``.
+        :param object_name: The spoken name of the cereal, for saying what it puts away.
+        :return: The steps driving up to the cupboard, saying what it puts away, setting
+            the cereal down at the first of the :class:`PlacePosesOnShelfLayer` that
+            succeeds, and backing away to ``lining_up_pose``.
         """
         return [
             NavigateAction(
                 planar_goal_pose=front.compute_standing_pose(
                     distance=self.shelf_standing_distance
                 )
+            ),
+            SayAction(
+                sentence=Announcement.PLACING_ON_SHELF.about(object_name=object_name)
             ),
             a(PlaceAction)(
                 arm=arm,
@@ -2028,14 +2081,15 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         ]
 
     def create_discarding_steps(
-        self, *, world: World, arm: Arm
+        self, *, world: World, arm: Arm, object_name: str
     ) -> list[StatechartNode]:
         """
         :param world: The world the plan is performed in.
         :param arm: The arm that carries the chips.
+        :param object_name: The spoken name of the chips, for saying what it handles.
         :return: The steps taking the chips from the dining table by the grasp closest
-            to where the robot stands there, driving to the trash can and letting go of
-            the chips over its opening.
+            to where the robot stands there, driving to the trash can, saying what it
+            throws away, and letting go of the chips over its opening.
         """
         chips = world.get_semantic_annotation_by_name(SceneBody.CHIPS)
         taking_pose = self.compute_reaching_pose(target_pose=chips.root.global_pose)
@@ -2052,9 +2106,17 @@ class PickAndPlaceDemonstration(RobotDemonstration):
             )
         )
         return [
-            *self.create_taking_steps(standing_pose=taking_pose, grasp=grasp, arm=arm),
+            *self.create_taking_steps(
+                standing_pose=taking_pose,
+                grasp=grasp,
+                arm=arm,
+                object_name=object_name,
+            ),
             NavigateAction(planar_goal_pose=dropping_pose),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
+            SayAction(
+                sentence=Announcement.THROWING_AWAY.about(object_name=object_name)
+            ),
             PlaceAction(
                 arm=arm,
                 graspable=chips,
@@ -2065,18 +2127,26 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         ]
 
     def create_taking_steps(
-        self, *, standing_pose: Pose2D, grasp: GraspCandidate, arm: Arm
+        self,
+        *,
+        standing_pose: Pose2D,
+        grasp: GraspCandidate,
+        arm: Arm,
+        object_name: str,
     ) -> list[StatechartNode]:
         """
         :param standing_pose: Where the robot's base stands at the table.
         :param grasp: The grasp the object is taken by.
         :param arm: The arm that takes the object.
-        :return: The steps driving to ``standing_pose``, taking the object with the torso
-            raised, and parking the arm with the torso lowered to carry it.
+        :param object_name: The spoken name of the object, for saying what it picks up.
+        :return: The steps driving to ``standing_pose``, saying what it picks up, taking
+            the object with the torso raised, and parking the arm with the torso lowered
+            to carry it.
         """
         return [
             NavigateAction(planar_goal_pose=standing_pose),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
+            SayAction(sentence=Announcement.PICKING_UP.about(object_name=object_name)),
             PickUpAction(grasp_candidate=grasp, arm=arm),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),

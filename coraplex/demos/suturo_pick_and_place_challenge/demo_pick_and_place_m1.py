@@ -18,7 +18,6 @@ the perception demos, RoboKudo from ``perception/robot`` beforehand::
 from __future__ import annotations
 
 import re
-import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
@@ -38,6 +37,7 @@ from coraplex.perception import (
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.plans.executors import (
     PhysicallySimulatedPlanExecutor,
+    RealRobotPlanExecutor,
     SimulatedPlanExecutor,
 )
 from coraplex.querying.grasp_closeness import GraspsByCloseness
@@ -58,10 +58,11 @@ from krrood_spatial_math.spatial_types import (
     Pose,
     Pose2D,
 )
+from rclpy.action import ActionClient
 from robokudo.annotators.detected_objects_announcer import RobotVoiceInput
 from robokudo.annotators.exceptions import RobotVoiceMessagesUnavailable
 from robokudo_msgs.msg import ObjectDesignator
-from rosidl_runtime_py.utilities import get_message
+from rosidl_runtime_py.utilities import get_action, get_message
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
@@ -169,6 +170,9 @@ class SceneFile(PathEnumeration):
 class SceneBody(StrEnum):
     """
     The names of the scene's bodies the demonstration relies on.
+
+    .. note:: Name a body or annotation with a member's :attr:`value`: Giskard cannot
+        import this enum, so a world update naming a member fails to apply there.
     """
 
     CUPBOARD = "cupboard"
@@ -294,9 +298,9 @@ class ObjectPlacement:
         """
         return self.spot.spawn_object(
             specification=self.annotation_type.get_annotation_specification(
-                name=self.body_name,
+                name=self.body_name.value,
                 root_specification=BodySpecification.mesh(
-                    self.body_name,
+                    self.body_name.value,
                     str(self.mesh_file),
                     connection_specification=Connection6DoFSpecification(),
                 ),
@@ -1084,9 +1088,9 @@ class RoboKudoSurvey(ObjectSurvey):
     def record_sighting(
         self, *, seen_object: SeenObject, world_object: HasRootBody
     ) -> None:
-        Detection(semantic_annotation=type(world_object), pose=seen_object.pose).apply_to(
-            self.world
-        )
+        Detection(
+            semantic_annotation=type(world_object), pose=seen_object.pose
+        ).apply_to(self.world)
 
 
 # %% what the robot says
@@ -1119,50 +1123,75 @@ class LoggingVoice(Voice):
         self.ros_node.get_logger().info(sentence)
 
 
+class RobotVoiceAction(StrEnum):
+    """
+    The action of the HSR's speech engine that says a sentence and finishes once the
+    sentence is said.
+    """
+
+    SERVER = "/talk_request_action"
+    """
+    The name the speech engine serves the action under.
+    """
+
+    INTERFACE = "tmc_voice_msgs/action/TalkRequest"
+    """
+    The action's interface, provided by the robot's ROS workspace.
+    """
+
+
 @dataclass(kw_only=True)
 class RobotVoice(LoggingVoice):
     """
     Says a sentence through the speech engine of the real HSR, and logs it.
     """
 
-    voice_queue_size: int = 10
-    """
-    How many sentences the publisher to the robot's speech engine keeps when it cannot
-    send them right away.
-    """
-
     voice_connection_timeout: float = 2.0
     """
-    How long the robot waits for its speech engine to listen before it speaks, in
-    seconds.
+    How long the robot waits for its speech engine to listen before it leaves a
+    sentence unsaid, in seconds.
     """
 
-    voice_connection_check_interval: float = 0.1
+    talk_request_client: ActionClient = field(init=False)
     """
-    How often the robot checks whether its speech engine listens, in seconds.
+    The client that hands the sentences to the robot's speech engine.
     """
 
-    def say(self, *, sentence: str) -> None:
+    def __post_init__(self) -> None:
         """
-        Does what :meth:`LoggingVoice.say` does, and has the robot say ``sentence``.
-
         :raises RobotVoiceMessagesUnavailable: If the robot's ROS workspace is not
             sourced.
         """
-        super().say(sentence=sentence)
         if find_spec(RobotVoiceInput.MESSAGE.split("/")[0]) is None:
             raise RobotVoiceMessagesUnavailable(message_type=RobotVoiceInput.MESSAGE)
-        voice_message_type = get_message(RobotVoiceInput.MESSAGE)
-        publisher = self.ros_node.create_publisher(
-            voice_message_type, RobotVoiceInput.TOPIC, self.voice_queue_size
+        self.talk_request_client = ActionClient(
+            self.ros_node,
+            get_action(RobotVoiceAction.INTERFACE),
+            RobotVoiceAction.SERVER,
         )
-        deadline = time.monotonic() + self.voice_connection_timeout
-        while publisher.get_subscription_count() == 0 and time.monotonic() < deadline:
-            time.sleep(self.voice_connection_check_interval)
-        message = voice_message_type()
-        message.language = voice_message_type.ENGLISH
-        message.sentence = sentence
-        publisher.publish(message)
+
+    def say(self, *, sentence: str) -> None:
+        """
+        Does what :meth:`LoggingVoice.say` does, and has the robot say ``sentence``,
+        returning once the sentence is said.
+        """
+        super().say(sentence=sentence)
+        if not self.talk_request_client.wait_for_server(
+            timeout_sec=self.voice_connection_timeout
+        ):
+            self.ros_node.get_logger().warning(
+                f"No speech engine serves {RobotVoiceAction.SERVER}; left unsaid."
+            )
+            return
+        voice_message_type = get_message(RobotVoiceInput.MESSAGE)
+        # The speech engine cuts off the sentence it says as soon as the next arrives.
+        self.talk_request_client.send_goal(
+            get_action(RobotVoiceAction.INTERFACE).Goal(
+                data=voice_message_type(
+                    language=voice_message_type.ENGLISH, sentence=sentence
+                )
+            )
+        )
 
 
 # %% what the robot says right before it acts
@@ -1364,7 +1393,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
     Where the HSR stands before the plan begins.
     """
 
-    obstacle_clearance: float = 0.1
+    obstacle_clearance: float = 0.12
     """
     How much further than its base radius the HSR keeps away from furniture and walls, in
     meters, on its drive to the dining table, so that its parked arm passes them too.
@@ -1577,7 +1606,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         self.cereal_placement.spawn_on_surface(surface=dining_table.root)
         self.chips_start.spawn_object(
             specification=Pringles.get_annotation_specification(
-                name=SceneBody.CHIPS,
+                name=SceneBody.CHIPS.value,
                 root_specification=self._create_chips_specification(),
             ),
             surface=dining_table.root,
@@ -1606,7 +1635,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
             )
         )
         return BodySpecification(
-            SceneBody.CHIPS,
+            SceneBody.CHIPS.value,
             ShapeCollection([collision_prism]),
             visual_shapes=Cylinder(
                 width=self.chips_diameter, height=self.chips_height
@@ -1897,7 +1926,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         return [
             MoveTorsoAction(torso_state=TorsoState.LOW),
             ParkArmsAction(arms=robot.all_arms),
-            SayAction(sentence=Announcement.DRIVING_TO_DINING_TABLE),
+            SayAction(sentence=Announcement.DRIVING_TO_DINING_TABLE.value),
             PathPlanningNavigateAction(
                 planar_goal_pose=Pose2D.from_xy_yaw(
                     x=self.table_viewing_spot.x,
@@ -1990,9 +2019,11 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         """
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
         cupboard = world.get_semantic_annotation_by_name(SceneBody.CUPBOARD)
-        cupboard_top = cupboard.root.collision.as_bounding_box_collection_in_frame(
-            world.root
-        ).bounding_box().max_z
+        cupboard_top = (
+            cupboard.root.collision.as_bounding_box_collection_in_frame(world.root)
+            .bounding_box()
+            .max_z
+        )
         layers = self.find_shelf_layers(world=world)
         ceilings = [
             layer.root.collision.as_bounding_box_collection_in_frame(world.root)
@@ -2004,9 +2035,11 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         for shelf_number, (layer, view, ceiling) in enumerate(
             reversed(list(zip(layers, self.shelf_layer_views, ceilings))), start=1
         ):
-            layer_top = layer.root.collision.as_bounding_box_collection_in_frame(
-                world.root
-            ).bounding_box().max_z
+            layer_top = (
+                layer.root.collision.as_bounding_box_collection_in_frame(world.root)
+                .bounding_box()
+                .max_z
+            )
             area = SurveyedArea.from_surface(
                 surface=layer.root, height=ceiling - layer_top
             )
@@ -2232,7 +2265,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
 
 
 def main(
-    executor_type: type[PlanExecutor] = PhysicallySimulatedPlanExecutor,
+    executor_type: type[PlanExecutor] = RealRobotPlanExecutor,
     collision_avoidance: bool = True,
     headless: bool = False,
 ) -> World:
@@ -2253,4 +2286,8 @@ def main(
 
 
 if __name__ == "__main__":
-    main()
+    # Giskard rebuilds the plan from class paths and cannot import "__main__", so the
+    # plan is built from the classes of this file imported under its module name.
+    import demo_pick_and_place_m1
+
+    demo_pick_and_place_m1.main()

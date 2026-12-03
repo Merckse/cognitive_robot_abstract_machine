@@ -17,6 +17,7 @@ from enum import StrEnum
 from rclpy.task import Future
 from tmc_control_msgs.action import GripperApplyEffort, GripperSetDistance
 
+from coraplex.plans.executors import RealRobotPlanExecutor
 from coraplex.plans.plan_transformation import ConfigurationTransformation
 from coraplex.robot_plans.mixins import OperatesGripper
 from cramph.data_types import ObservationStateValue
@@ -236,3 +237,25 @@ class DriveHsrGripperThroughItsActionServers(
 
     def apply(self, plan_node: OperatesGripper) -> None:
         plan_node.gripper_goal_type = HsrGripperActionServerTask
+
+
+# %% the executor of the real HSR
+
+
+@dataclass(kw_only=True)
+class HsrRealRobotPlanExecutor(RealRobotPlanExecutor):
+    """
+    Differs from :class:`RealRobotPlanExecutor` in opening and closing the real HSR's
+    gripper through its action servers, see :class:`DriveHsrGripperThroughItsActionServers`.
+    """
+
+    def __post_init__(self) -> None:
+        """
+        Puts :class:`DriveHsrGripperThroughItsActionServers` before the other plan
+        adaptations, which the plan's rewriting takes over when the executor is set up.
+        """
+        self.plan_adaptations = [
+            DriveHsrGripperThroughItsActionServers(),
+            *self.plan_adaptations,
+        ]
+        super().__post_init__()

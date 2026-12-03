@@ -36,7 +36,6 @@ from coraplex.perception import (
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.plans.executors import (
     PhysicallySimulatedPlanExecutor,
-    RealRobotPlanExecutor,
     SimulatedPlanExecutor,
 )
 from coraplex.querying.grasp_closeness import GraspsByCloseness
@@ -110,7 +109,7 @@ from exceptions import (
     ObjectToDiscardNotSeen,
     ObjectToShelveNotSeen,
 )
-from hsr_gripper import DriveHsrGripperThroughItsActionServers
+from hsr_gripper import HsrRealRobotPlanExecutor
 from perception.robot.perception_m1_robokudo.textured_objects import TexturedObject
 from perception.robot.shelf_ontology import (
     BreakfastCereal,
@@ -1895,16 +1894,6 @@ class DiscardingDemonstration(RobotDemonstration):
             return LoggingVoice(ros_node=self.ros_node)
         return RobotVoice(ros_node=self.ros_node)
 
-    def create_executor(self, world: World) -> PlanExecutor:
-        """
-        Differs from :meth:`RobotDemonstration.create_executor` in opening and closing
-        the real HSR's gripper through its action servers in a real run.
-        """
-        executor = super().create_executor(world)
-        if isinstance(executor, RealRobotPlanExecutor):
-            executor.plan_adaptations.append(DriveHsrGripperThroughItsActionServers())
-        return executor
-
     def create_table_viewing_steps(self, *, world: World) -> list[StatechartNode]:
         """
         :param world: The world the plan is performed in.
@@ -2163,6 +2152,8 @@ class DiscardingDemonstration(RobotDemonstration):
             the object with the torso low, and parking the arm to carry it.
         """
         return [
+            MoveTorsoAction(torso_state=TorsoState.LOW),
+            ParkArmsAction(arms=[arm]),
             NavigateAction(planar_goal_pose=standing_pose),
             SayAction(sentence=Announcement.PICKING_UP.about(object_name=object_name)),
             PickUpAction(
@@ -2253,7 +2244,7 @@ class DiscardingDemonstration(RobotDemonstration):
 
 
 def main(
-    executor_type: type[PlanExecutor] = RealRobotPlanExecutor,
+    executor_type: type[PlanExecutor] = HsrRealRobotPlanExecutor,
     collision_avoidance: bool = True,
     headless: bool = False,
 ) -> World:

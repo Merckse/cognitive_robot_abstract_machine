@@ -1,6 +1,6 @@
 """
-Says every sentence published on ``/tts_text`` out loud on this computer's speaker, as
-the robot's own ``tts_node`` does on the robot, so that ``SayAction`` is heard in
+Says every sentence published on ``/talk_request`` out loud on this computer's speaker,
+as the robot's own speech engine does on the robot, so that ``SayAction`` is heard in
 simulation. Run it next to the demo; never on the robot.
 
     python coraplex/demos/suturo_pick_and_place_challenge/speech/local_tts_node.py
@@ -17,7 +17,7 @@ import rclpy
 from krrood.exceptions import DataclassException
 from rclpy.node import Node
 from rclpy.subscription import Subscription
-from std_msgs.msg import String
+from tmc_voice_msgs.msg import Voice
 
 
 # %% Topics
@@ -26,9 +26,9 @@ class VoiceTopic(StrEnum):
     The ROS topics the speaker receives sentences on.
     """
 
-    SENTENCE_TO_SAY = "/tts_text"
+    SENTENCE_TO_SAY = "/talk_request"
     """
-    Sentences to say out loud, the same topic the robot's own ``tts_node`` reads.
+    Sentences to say out loud, the same topic the robot's own speech engine reads.
     """
 
 
@@ -115,17 +115,18 @@ class SentenceSpeaker:
 
     def __post_init__(self) -> None:
         self.subscription = self.node.create_subscription(
-            String,
+            Voice,
             VoiceTopic.SENTENCE_TO_SAY,
             self.say_sentence,
             self.message_queue_depth,
         )
 
-    def say_sentence(self, message: String) -> None:
+    def say_sentence(self, message: Voice) -> None:
         """
-        :param message: The sentence to say, as it arrived on the topic.
+        :param message: The sentence to say, as it arrived on the topic. Its language is
+            ignored: every sentence is said in :attr:`SpeechSynthesizer.language`.
         """
-        sentence = message.data.strip()
+        sentence = message.sentence.strip()
         if not sentence:
             return
         self.node.get_logger().info(f"Saying: {sentence}")

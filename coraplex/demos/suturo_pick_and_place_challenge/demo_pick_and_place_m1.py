@@ -37,7 +37,6 @@ from coraplex.perception import (
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.plans.executors import (
     PhysicallySimulatedPlanExecutor,
-    RealRobotPlanExecutor,
     SimulatedPlanExecutor,
 )
 from coraplex.querying.grasp_closeness import GraspsByCloseness
@@ -108,6 +107,7 @@ from semantic_digital_twin.world_description.shape_collection import ShapeCollec
 from typing_extensions import TYPE_CHECKING, Iterable
 
 from exceptions import ObjectToDiscardNotSeen, ObjectToShelveNotSeen
+from hsr_gripper import HsrRealRobotPlanExecutor
 from perception.robot.shelf_ontology import (
     BreakfastCereal,
     BreakfastMilk,
@@ -1065,15 +1065,25 @@ class RoboKudoSurvey(ObjectSurvey):
 
     def survey_objects(self, *, area: SurveyedArea) -> list[SeenObject]:
         seen_objects = []
-        for designator in self.querying.ask(ObjectDesignator()):
+        logger = self.querying.ros_node.get_logger()
+        designators = self.querying.ask(ObjectDesignator())
+        logger.info(f"RoboKudo answered with {len(designators)} objects.")
+        for designator in designators:
             if not designator.pose:
+                logger.info(f"Dropped {designator.type}: RoboKudo gave it no pose.")
                 continue
             pose = self.world.transform(
                 RoboKudoQuerying.pose_in(self.world, designator.pose[0]),
                 self.world.root,
             )
+            position = pose.position.to_np()[:3].round(3).tolist()
             if not area.region.contains(pose.position):
+                logger.info(
+                    f"Dropped {designator.type} at {position}: outside the surveyed "
+                    f"area."
+                )
                 continue
+            logger.info(f"Kept {designator.type} at {position}.")
             seen_objects.append(
                 SeenObject(
                     class_name=designator.type,
@@ -1535,6 +1545,19 @@ class PickAndPlaceDemonstration(RobotDemonstration):
     How far the robot's base stands from what it reaches for in front of it, in meters.
     """
 
+    grasp_position_threshold: float = 0.02
+    """
+    How close the hand comes to the grasp before the gripper closes, in meters. Looser
+    than the default of :class:`PickUpAction`, which the real hand did not reach with
+    the box between its fingers.
+    """
+
+    backing_away_distance: float = 0.2
+    """
+    How far the robot drives back from the table with the object it picked up, before
+    it parks the arm, in meters, so the arm does not sweep over the objects beside it.
+    """
+
     shelf_standing_distance: float = 0.75
     """
     How far before the front edge of the layer the robot's base stands to put the
@@ -1840,7 +1863,11 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         )
 
         cereal_taking_pose = self.compute_reaching_pose(
-            target_pose=cereal.root.global_pose
+            target_pose=cereal.root.global_pose, distance=self.standing_distance
+        )
+        cereal_backing_away_pose = self.compute_reaching_pose(
+            target_pose=cereal.root.global_pose,
+            distance=self.standing_distance + self.backing_away_distance,
         )
         [cereal_grasp] = GraspsByCloseness(
             graspable=cereal, standing_position=cereal_taking_pose, number_of_grasps=1
@@ -1855,6 +1882,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
             steps=[
                 *self.create_taking_steps(
                     standing_pose=cereal_taking_pose,
+                    backing_away_pose=cereal_backing_away_pose,
                     grasp=cereal_grasp,
                     arm=arm,
                     object_name=clearing.shelved_object.spoken_class_name,
@@ -2125,7 +2153,13 @@ class PickAndPlaceDemonstration(RobotDemonstration):
             throws away, and letting go of the chips over its opening.
         """
         chips = world.get_semantic_annotation_by_name(SceneBody.CHIPS)
-        taking_pose = self.compute_reaching_pose(target_pose=chips.root.global_pose)
+        taking_pose = self.compute_reaching_pose(
+            target_pose=chips.root.global_pose, distance=self.standing_distance
+        )
+        backing_away_pose = self.compute_reaching_pose(
+            target_pose=chips.root.global_pose,
+            distance=self.standing_distance + self.backing_away_distance,
+        )
         [grasp] = GraspsByCloseness(
             graspable=chips, standing_position=taking_pose, number_of_grasps=1
         )()
@@ -2136,11 +2170,13 @@ class PickAndPlaceDemonstration(RobotDemonstration):
                     yaw=self.trash_approach_yaw, reference_frame=trash_can.root
                 ),
                 world.root,
-            )
+            ),
+            distance=self.standing_distance,
         )
         return [
             *self.create_taking_steps(
                 standing_pose=taking_pose,
+                backing_away_pose=backing_away_pose,
                 grasp=grasp,
                 arm=arm,
                 object_name=object_name,
@@ -2163,41 +2199,47 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         self,
         *,
         standing_pose: Pose2D,
+        backing_away_pose: Pose2D,
         grasp: GraspCandidate,
         arm: Arm,
         object_name: str,
     ) -> list[StatechartNode]:
         """
         :param standing_pose: Where the robot's base stands at the table.
+        :param backing_away_pose: Where the robot's base drives back to with the object,
+            behind ``standing_pose``.
         :param grasp: The grasp the object is taken by.
         :param arm: The arm that takes the object.
         :param object_name: The spoken name of the object, for saying what it picks up.
         :return: The steps driving to ``standing_pose``, saying what it picks up, taking
-            the object with the torso raised, and parking the arm with the torso lowered
-            to carry it.
+            the object with the torso low, driving back to ``backing_away_pose`` and
+            parking the arm to carry it.
         """
         return [
-            NavigateAction(planar_goal_pose=standing_pose),
-            MoveTorsoAction(torso_state=TorsoState.HIGH),
-            SayAction(sentence=Announcement.PICKING_UP.about(object_name=object_name)),
-            PickUpAction(grasp_candidate=grasp, arm=arm),
-            ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
+            ParkArmsAction(arms=[arm]),
+            NavigateAction(planar_goal_pose=standing_pose),
+            SayAction(sentence=Announcement.PICKING_UP.about(object_name=object_name)),
+            PickUpAction(
+                grasp_candidate=grasp,
+                arm=arm,
+                position_threshold=self.grasp_position_threshold,
+            ),
+            NavigateAction(planar_goal_pose=backing_away_pose),
+            ParkArmsAction(arms=[arm]),
         ]
 
-    def compute_reaching_pose(self, *, target_pose: Pose) -> Pose2D:
+    def compute_reaching_pose(self, *, target_pose: Pose, distance: float) -> Pose2D:
         """
         :param target_pose: What the robot reaches for, in the world frame.
-        :return: Where the robot's base stands on the floor to reach ``target_pose``,
-            :attr:`standing_distance` behind it along its x axis and facing along that
-            axis.
+        :param distance: How far the base stands behind ``target_pose``, in meters.
+        :return: Where the robot's base stands on the floor, ``distance`` behind
+            ``target_pose`` along its x axis and facing along that axis.
         """
         return Pose2D.from_pose(
             (
                 target_pose.homogeneous_matrix
-                @ HomogeneousTransformationMatrix.from_xyz_rpy(
-                    x=-self.standing_distance
-                )
+                @ HomogeneousTransformationMatrix.from_xyz_rpy(x=-distance)
             ).pose
         )
 
@@ -2265,7 +2307,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
 
 
 def main(
-    executor_type: type[PlanExecutor] = RealRobotPlanExecutor,
+    executor_type: type[PlanExecutor] = HsrRealRobotPlanExecutor,
     collision_avoidance: bool = True,
     headless: bool = False,
 ) -> World:

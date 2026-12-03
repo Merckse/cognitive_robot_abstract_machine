@@ -69,3 +69,32 @@ class ObjectToDiscardNotSeen(DataclassException):
             "Put an object to throw away onto the dining table, within the view of the "
             "robot standing before it."
         )
+
+
+@dataclass
+class DiscardedObjectNotSeen(DataclassException):
+    """
+    The robot saw nothing on the dining table as the class it throws away.
+    """
+
+    discarded_class_name: str
+    """
+    The class the object to throw away is seen as.
+    """
+
+    seen_class_names: list[str]
+    """
+    The classes of the objects the robot saw on the dining table.
+    """
+
+    def error_message(self) -> str:
+        return (
+            f"None of the objects seen on the dining table, {self.seen_class_names}, "
+            f"is a {self.discarded_class_name} to throw away."
+        )
+
+    def suggest_correction(self) -> str:
+        return (
+            f"Put the {self.discarded_class_name} onto the dining table, within the "
+            "view of the robot standing before it."
+        )

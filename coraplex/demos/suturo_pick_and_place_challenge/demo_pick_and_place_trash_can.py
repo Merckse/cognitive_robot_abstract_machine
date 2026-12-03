@@ -1563,6 +1563,12 @@ class DiscardingDemonstration(RobotDemonstration):
     How far the robot's base stands from what it reaches for in front of it, in meters.
     """
 
+    backing_away_distance: float = 0.2
+    """
+    How far the robot drives back from the table with the object it picked up, before
+    it parks the arm, in meters, so the arm does not sweep over the objects beside it.
+    """
+
     shelf_standing_distance: float = 0.75
     """
     How far before the front edge of the layer the robot's base stands to put the
@@ -2103,7 +2109,13 @@ class DiscardingDemonstration(RobotDemonstration):
             all with the torso low.
         """
         muesli = world.get_semantic_annotation_by_name(SceneBody.CEREAL)
-        taking_pose = self.compute_reaching_pose(target_pose=muesli.root.global_pose)
+        taking_pose = self.compute_reaching_pose(
+            target_pose=muesli.root.global_pose, distance=self.standing_distance
+        )
+        backing_away_pose = self.compute_reaching_pose(
+            target_pose=muesli.root.global_pose,
+            distance=self.standing_distance + self.backing_away_distance,
+        )
         [grasp] = GraspsByCloseness(
             graspable=muesli, standing_position=taking_pose, number_of_grasps=1
         )()
@@ -2114,11 +2126,13 @@ class DiscardingDemonstration(RobotDemonstration):
                     yaw=self.trash_approach_yaw, reference_frame=trash_can.root
                 ),
                 world.root,
-            )
+            ),
+            distance=self.standing_distance,
         )
         return [
             *self.create_taking_steps(
                 standing_pose=taking_pose,
+                backing_away_pose=backing_away_pose,
                 grasp=grasp,
                 arm=arm,
                 object_name=object_name,
@@ -2139,17 +2153,21 @@ class DiscardingDemonstration(RobotDemonstration):
         self,
         *,
         standing_pose: Pose2D,
+        backing_away_pose: Pose2D,
         grasp: GraspCandidate,
         arm: Arm,
         object_name: str,
     ) -> list[StatechartNode]:
         """
         :param standing_pose: Where the robot's base stands at the table.
+        :param backing_away_pose: Where the robot's base drives back to with the object,
+            behind ``standing_pose``.
         :param grasp: The grasp the object is taken by.
         :param arm: The arm that takes the object.
         :param object_name: The spoken name of the object, for saying what it picks up.
         :return: The steps driving to ``standing_pose``, saying what it picks up, taking
-            the object with the torso low, and parking the arm to carry it.
+            the object with the torso low, driving back to ``backing_away_pose`` and
+            parking the arm to carry it.
         """
         return [
             MoveTorsoAction(torso_state=TorsoState.LOW),
@@ -2161,22 +2179,21 @@ class DiscardingDemonstration(RobotDemonstration):
                 arm=arm,
                 position_threshold=self.grasp_position_threshold,
             ),
+            NavigateAction(planar_goal_pose=backing_away_pose),
             ParkArmsAction(arms=[arm]),
         ]
 
-    def compute_reaching_pose(self, *, target_pose: Pose) -> Pose2D:
+    def compute_reaching_pose(self, *, target_pose: Pose, distance: float) -> Pose2D:
         """
         :param target_pose: What the robot reaches for, in the world frame.
-        :return: Where the robot's base stands on the floor to reach ``target_pose``,
-            :attr:`standing_distance` behind it along its x axis and facing along that
-            axis.
+        :param distance: How far the base stands behind ``target_pose``, in meters.
+        :return: Where the robot's base stands on the floor, ``distance`` behind
+            ``target_pose`` along its x axis and facing along that axis.
         """
         return Pose2D.from_pose(
             (
                 target_pose.homogeneous_matrix
-                @ HomogeneousTransformationMatrix.from_xyz_rpy(
-                    x=-self.standing_distance
-                )
+                @ HomogeneousTransformationMatrix.from_xyz_rpy(x=-distance)
             ).pose
         )
 

@@ -1,18 +1,20 @@
 """
-What the lab demonstrations :mod:`demo_lab_cereal_to_shelf` and :mod:`demo_lab_tidy_up`
-share: the files and names of their scene, where objects stand on surfaces, and where
-on a shelf layer a held object can be set down.
+What the lab demonstrations of this folder share: the files and names of their scene,
+fixed poses, where objects stand on surfaces, and where on a shelf layer a held object
+can be set down.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from enum import StrEnum
 from pathlib import Path
 
 import numpy as np
 from krrood.patterns.path_enumeration import PathEnumeration
 from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix,
     Pose,
     Pose2D,
 )
@@ -86,13 +88,13 @@ class SceneBody(StrEnum):
     """
 
 
-# %% the scene of the tidying up
+# %% the scene of throwing the chips away
 
 
 class TidyUpBody(StrEnum):
     """
-    The names of the scene's bodies and annotations the tidying up acts on beyond those
-    of :class:`SceneBody`.
+    The names of the scene's bodies and annotations throwing the chips away acts on
+    beyond those of :class:`SceneBody`.
     """
 
     CHIPS = "chips"
@@ -102,7 +104,7 @@ class TidyUpBody(StrEnum):
 
     TRASH_CAN = "trash_can"
     """
-    The trash can the chips are dropped into, on the other side of the middle wall.
+    The trash can the chips are dropped into.
     """
 
 
@@ -220,19 +222,33 @@ class SpotOnSurface:
         )
 
     def spawn_object(
-        self, *, specification: SemanticAnnotationWithRootSpecification, surface: Body
+        self,
+        *,
+        specification: SemanticAnnotationWithRootSpecification,
+        surface: Body,
+        clearance: float = 0.0,
     ) -> HasRootBody:
         """
         :param specification: The object to spawn, its root free to move.
         :param surface: The body whose top the object stands on.
+        :param clearance: How far above resting on ``surface`` the object starts, in
+            meters, for it to settle onto ``surface`` in physics.
         :return: The object, spawned standing on ``surface`` at this spot, with the
             contacts a gripper holds it by.
         """
         world = surface._world
         standing_object = specification.spawn(world)
         ContactParameters.create_for_grasped_object().apply_to([standing_object.root])
+        resting_pose = self.compute_resting_pose(
+            surface=surface, body=standing_object.root
+        )
         standing_object.root.parent_connection.origin = world.transform(
-            self.compute_resting_pose(surface=surface, body=standing_object.root),
+            (
+                HomogeneousTransformationMatrix.from_xyz_rpy(
+                    z=clearance, reference_frame=surface
+                )
+                @ resting_pose.homogeneous_matrix
+            ).pose,
             world.root,
         ).homogeneous_matrix
         return standing_object
@@ -348,6 +364,10 @@ class LayerFront:
     exposes, in the frame of the layer's supporting surface.
 
     The layer's supporting surface has to be calculated beforehand.
+
+    .. note::
+        Its geometry is computed once, from the world as it is when first read, so a
+        front is built anew whenever the layer or the cabinet may have moved.
     """
 
     layer: ShelfLayer
@@ -360,7 +380,7 @@ class LayerFront:
     The cabinet holding :attr:`layer`, whose opening the hand reaches in through.
     """
 
-    @property
+    @cached_property
     def surface_box(self) -> VolumetricBoundingBox:
         """
         The bounding box of the layer's supporting surface, in its own frame.
@@ -368,7 +388,7 @@ class LayerFront:
         surface = self.layer.supporting_surface
         return surface.area.as_bounding_box_collection_in_frame(surface).bounding_box()
 
-    @property
+    @cached_property
     def inward_direction(self) -> NDArray[np.float64]:
         """
         The horizontal unit vector from the opening into the cabinet.
@@ -379,7 +399,7 @@ class LayerFront:
         ).to_np()[:2]
         return -opening / np.linalg.norm(opening)
 
-    @property
+    @cached_property
     def sideways_direction(self) -> NDArray[np.float64]:
         """
         The horizontal unit vector along the front edge.
@@ -387,7 +407,7 @@ class LayerFront:
         inward_x, inward_y = self.inward_direction
         return np.array([-inward_y, inward_x])
 
-    @property
+    @cached_property
     def middle(self) -> NDArray[np.float64]:
         """
         The middle of the front edge.

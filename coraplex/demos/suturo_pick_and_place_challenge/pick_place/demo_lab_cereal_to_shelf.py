@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 import mujoco
 import numpy as np
 from coraplex.demonstrations import RobotDemonstration
-from coraplex.plans.context_extensions import RobotAccess
+from coraplex.plans.context_extensions import RobotAccess, StatementGrounding
 from coraplex.plans.executors import (
     KinematicallySimulatedPlanExecutor,
     PhysicallySimulatedPlanExecutor,
@@ -463,6 +463,21 @@ class DynamicLabCerealShelvingDemonstration(LabCerealShelvingDemonstration):
     opening, to drive in between the open doors from straight ahead, in meters.
     """
 
+    candidates_to_try: int = 5
+    """
+    How many place poses are tried before the plan gives up.
+    """
+
+    def build_context_extensions(self, world: World) -> list[ContextExtension]:
+        """
+        Extends :meth:`LabCerealShelvingDemonstration.build_context_extensions` by a
+        grounding that tries at most :attr:`candidates_to_try` candidates.
+        """
+        return [
+            *super().build_context_extensions(world),
+            StatementGrounding(candidates_to_try=self.candidates_to_try),
+        ]
+
     def find_layer_front(self, *, world: World) -> LayerFront:
         """
         :param world: The world the plan is built in.
@@ -524,7 +539,6 @@ def main(
         collision_avoidance=collision_avoidance,
         debug=debug,
         headless=headless,
-        scene_joints_movable=False,
     ).run()
 
 

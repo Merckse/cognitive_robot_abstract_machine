@@ -12,10 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from coraplex.plans.executors import (
-    KinematicallySimulatedPlanExecutor,
-    PhysicallySimulatedPlanExecutor,
-)
+from coraplex.plans.executors import PhysicallySimulatedPlanExecutor
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from demo_lab_cereal_to_shelf import LabCerealShelvingDemonstration
 from helper_methods import FixedPose, SpotOnSurface
@@ -96,7 +93,7 @@ class StaticLabCerealShelvingDemonstration(LabCerealShelvingDemonstration):
 
 def main(
     executor_type: type[PlanExecutor] = PhysicallySimulatedPlanExecutor,
-    collision_avoidance: bool = False,
+    collision_avoidance: bool = True,
     debug: bool = False,
     headless: bool = False,
 ) -> World:
@@ -105,7 +102,8 @@ def main(
 
     :param executor_type: The executor running the plan, which decides whether it drives
         the real robot or simulates it.
-    :param collision_avoidance: Whether the statechart avoids collisions.
+    :param collision_avoidance: Whether the statechart avoids collisions, letting the
+        HSR touch the cereal and the floors.
     :param debug: Whether to run in debug mode, publishing every copy of the world a
         candidate is tried in.
     :param headless: Whether the physics runs without a viewer.

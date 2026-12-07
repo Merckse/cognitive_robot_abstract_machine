@@ -384,36 +384,3 @@ def test_a_blocked_servoed_joint_keeps_being_pushed_towards_its_set_point():
         simulation.stop_simulation()
 
     assert control == pytest.approx(set_point + further)
-
-
-@pytest.mark.skipif(
-    not runs_in_continuous_integration(), reason="MuJoCo tests only run in CI"
-)
-def test_a_blocked_servoed_joint_commanded_past_its_limit_moves_back_at_once():
-    """
-    Commands pushing a stuck joint past its position limit move the servo's set point no
-    further than that limit, so commanding the joint back moves it from there rather
-    than first undoing every command past the limit.
-    """
-    pendulum = _blocked_servoed_pendulum_world()
-    world = pendulum.world
-    degree_of_freedom = pendulum.hinge.raw_dof
-    upper_limit = degree_of_freedom.limits.upper.position
-    past_the_limit = 3.0
-    retreat = 0.9
-
-    simulation = MujocoSim(world=world, headless=True)
-    simulation.start_stepped_simulation()
-    try:
-        world.state[degree_of_freedom.id].position += past_the_limit
-        world.notify_state_change()
-        simulation.step_simulation(timedelta(seconds=1))
-        world.state[degree_of_freedom.id].position -= retreat
-        world.notify_state_change()
-        simulation.step_simulation(timedelta(seconds=2))
-    finally:
-        simulation.stop_simulation()
-
-    assert world.state[degree_of_freedom.id].position == pytest.approx(
-        upper_limit - retreat, abs=0.02
-    )

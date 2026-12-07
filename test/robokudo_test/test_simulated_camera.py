@@ -435,3 +435,39 @@ def test_stopping_a_perception_that_never_started_stops_nothing() -> None:
     simulated_perception.stop_perceiving()
 
     assert not simulated_perception.analysis_engine.stopped
+
+
+# %% publishing the camera without an analysis engine
+
+
+def test_without_an_analysis_engine_only_the_camera_is_published(
+    world_with_a_camera: World, camera_simulation: MujocoSim, node: Node
+) -> None:
+    """
+    A perception without an analysis engine publishes the camera on its topics.
+    """
+    simulated_perception = RoboKudoSimulatedPerception(
+        camera_type=Camera, analysis_engine=None
+    )
+
+    simulated_perception.start_perceiving(simulation=camera_simulation, ros_node=node)
+
+    assert simulated_perception.camera_publisher.topics is (
+        simulated_perception.camera_topics
+    )
+
+
+def test_a_perception_without_an_analysis_engine_stops(
+    world_with_a_camera: World, camera_simulation: MujocoSim, node: Node
+) -> None:
+    """
+    Stopping a perception that publishes only the camera has no analysis engine to stop.
+    """
+    simulated_perception = RoboKudoSimulatedPerception(
+        camera_type=Camera, analysis_engine=None
+    )
+    simulated_perception.start_perceiving(simulation=camera_simulation, ros_node=node)
+
+    simulated_perception.stop_perceiving()
+
+    assert simulated_perception.analysis_engine is None

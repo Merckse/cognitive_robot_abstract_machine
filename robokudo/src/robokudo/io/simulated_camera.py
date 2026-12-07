@@ -256,13 +256,14 @@ class RoboKudoSimulatedPerception(SimulatedPerception):
     The configuration naming the camera's optical frame and the world frame.
     """
 
-    analysis_engine: AnalysisEngineProcess = field(
+    analysis_engine: AnalysisEngineProcess | None = field(
         default_factory=lambda: AnalysisEngineProcess(
             analysis_engine=AnalysisEngineModule.HUMAN_DETECTION
         )
     )
     """
-    The analysis engine answering the queries of the plan.
+    The analysis engine answering the queries of the plan, None to only publish the
+    camera.
     """
 
     camera_publisher: SimulatedCameraPublisher | None = field(init=False, default=None)
@@ -281,13 +282,14 @@ class RoboKudoSimulatedPerception(SimulatedPerception):
             topics=self.camera_topics,
             frames=self.camera_frames,
         )
-        self.analysis_engine.start()
+        if self.analysis_engine is not None:
+            self.analysis_engine.start()
 
     def capture_frame(self) -> None:
         self.camera_publisher.publish()
 
     def stop_perceiving(self) -> None:
-        if self.camera_publisher is None:
+        if self.camera_publisher is None or self.analysis_engine is None:
             return
         self.analysis_engine.stop()
 

@@ -14,6 +14,7 @@ from typing_extensions import Callable, Iterable
 
 from coraplex.datastructures.enums import InsertionPosition, ReachFraction
 from coraplex.exceptions import (
+    ObjectNotCentredInImage,
     CannotMatchOnType,
     ReachHasNoFinalApproach,
 )
@@ -51,7 +52,11 @@ from coraplex.robot_plans.actions.core.robot_body import (
     ParkArmsAction,
     SetGripperAction,
 )
+from cramph.threaded_nodes import FunctionCall
+from semantic_digital_twin.datastructures.image_mask import ImageMask
 from coraplex.robot_plans.plan_transformations import (
+    CaptureCameraFrameBeforeGrasp,
+    CheckObjectCentredBeforeGrasp,
     CloseFingersToObjectWidth,
     DetectBeforeGrasp,
     OpenDrawerBeforeMoveAndPickUp,
@@ -743,6 +748,144 @@ def test_a_transformation_on_reaches_also_fires_inside_a_pick_up(pr2_apartment_c
 
     [detection] = detect_actions_of(plan)
     assert detection.object_sem_annotation is type(milk)
+
+
+# %% taking a camera image before a grasp
+
+
+def test_the_camera_image_is_taken_before_the_final_approach(pr2_apartment_context):
+    """
+    The image shows the object from the pre-grasp pose, so it is taken between reaching
+    that pose and the final approach.
+    """
+    world, view, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    plan_transformations = [CaptureCameraFrameBeforeGrasp(capture_frame=lambda: None)]
+
+    plan = rewritten(reach_action(milk, view), extensions, plan_transformations)
+
+    assert kinds_of_the_steps_of(plan) == [CartesianPose, FunctionCall, CartesianPose]
+
+
+def test_the_camera_image_step_takes_the_frame_it_was_given(pr2_apartment_context):
+    """
+    The inserted step publishes through the capture the transformation was given.
+    """
+    world, view, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    capturing = CaptureCameraFrameBeforeGrasp(capture_frame=lambda: None)
+
+    plan = rewritten(reach_action(milk, view), extensions, [capturing])
+
+    [image_step] = [node for node in plan.descendants if isinstance(node, FunctionCall)]
+    assert image_step.function is capturing.capture_frame
+
+
+# %% checking the object is centred before a grasp
+
+
+def centred_mask() -> ImageMask:
+    """
+    :return: A mask showing a thing in the middle of a small image.
+    """
+    pixels = np.zeros((10, 10), dtype=bool)
+    pixels[4:6, 4:6] = True
+    return ImageMask(pixels=pixels)
+
+
+def mask_in_a_corner() -> ImageMask:
+    """
+    :return: A mask showing a thing in the top left corner of a small image.
+    """
+    pixels = np.zeros((10, 10), dtype=bool)
+    pixels[0, 0] = True
+    return ImageMask(pixels=pixels)
+
+
+def test_the_centring_check_comes_before_the_final_approach(pr2_apartment_context):
+    """
+    The check looks from the pre-grasp pose, so it runs between reaching that pose and
+    the final approach.
+    """
+    world, view, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    plan_transformations = [
+        CheckObjectCentredBeforeGrasp(render_object_mask=lambda body: centred_mask())
+    ]
+
+    plan = rewritten(reach_action(milk, view), extensions, plan_transformations)
+
+    assert kinds_of_the_steps_of(plan) == [CartesianPose, FunctionCall, CartesianPose]
+
+
+def test_an_object_off_the_centre_of_the_image_fails_the_check(pr2_apartment_context):
+    """
+    An object the camera sees only at the edge is not where the reach expects it.
+    """
+    world, view, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    checking = CheckObjectCentredBeforeGrasp(
+        render_object_mask=lambda body: mask_in_a_corner()
+    )
+
+    with pytest.raises(ObjectNotCentredInImage):
+        checking.check_object_centred(body=milk.root)
+
+
+def test_an_object_in_the_centre_of_the_image_passes_the_check(pr2_apartment_context):
+    """
+    An object the camera sees in the middle is where the reach expects it.
+    """
+    world, view, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    checking = CheckObjectCentredBeforeGrasp(
+        render_object_mask=lambda body: centred_mask()
+    )
+
+    checking.check_object_centred(body=milk.root)
+
+
+def test_the_check_renders_the_mask_of_the_object_reached_for(pr2_apartment_context):
+    """
+    The mask is rendered for the reach's own object, not for another body.
+    """
+    world, view, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    rendered_bodies = []
+
+    def render_object_mask(body):
+        rendered_bodies.append(body)
+        return centred_mask()
+
+    plan = rewritten(
+        reach_action(milk, view),
+        extensions,
+        [CheckObjectCentredBeforeGrasp(render_object_mask=render_object_mask)],
+    )
+    [check] = [node for node in plan.descendants if isinstance(node, FunctionCall)]
+    check.function()
+
+    assert rendered_bodies == [milk.root]
+
+
+def test_the_check_shows_the_mask_it_renders(pr2_apartment_context):
+    """
+    The mask the check decides on is the one it shows, with the centre region it uses.
+    """
+    world, view, extensions = pr2_apartment_context
+    milk = world.get_semantic_annotations_by_type(Milk)[0]
+    mask = centred_mask()
+    shown = []
+    checking = CheckObjectCentredBeforeGrasp(
+        render_object_mask=lambda body: mask,
+        show_mask=lambda **shown_mask: shown.append(shown_mask),
+    )
+
+    checking.check_object_centred(body=milk.root)
+
+    assert shown == [
+        {"mask": mask, "centre_region_fraction": checking.centre_region_fraction}
+    ]
 
 
 # %% opening the drawer an object lies in

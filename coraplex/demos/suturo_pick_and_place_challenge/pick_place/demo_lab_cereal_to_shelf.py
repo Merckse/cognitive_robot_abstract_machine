@@ -12,20 +12,26 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import mujoco
 import numpy as np
 from coraplex.demonstrations import RobotDemonstration
 from coraplex.plans.context_extensions import RobotAccess, StatementGrounding
+from coraplex.plans.plan_transformation import PlanRewriting
 from coraplex.plans.executors import (
     KinematicallySimulatedPlanExecutor,
     PhysicallySimulatedPlanExecutor,
 )
 from coraplex.querying.grasp_closeness import GraspsByCloseness
-from coraplex.robot_plans.actions.core.navigation import NavigateAction
+from coraplex.robot_plans.actions.core.navigation import LookAtAction, NavigateAction
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkArmsAction
+from coraplex.robot_plans.plan_transformations import (
+    CaptureCameraFrameBeforeGrasp,
+    CheckObjectCentredBeforeGrasp,
+)
 from cramph.composites import Sequence
 from cramph.statechart import Statechart
 from krrood.entity_query_language.factories import a, variable
@@ -42,6 +48,7 @@ from krrood_spatial_math.spatial_types import (
     Pose2D,
 )
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
+from semantic_digital_twin.adapters.ros.image_mask_publisher import ImageMaskPublisher
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
     AvoidExternalCollisions,
@@ -73,7 +80,7 @@ if TYPE_CHECKING:
     from cramph.node import StatechartNode
     from krrood.entity_query_language.query.match import Match
     from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
-    from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
+    from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm, Camera
     from semantic_digital_twin.semantic_annotations.semantic_annotations import Cabinet
 
 # %% the demonstration
@@ -153,6 +160,22 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
     standing_distance: float = 0.7
     """
     How far the robot's base stands from what it reaches for in front of it, in meters.
+    """
+
+    centring_camera_type: type[Camera] | None = None
+    """
+    The kind of camera of the robot that has to see each object in the centre of its
+    image from the pre-grasp pose, or the pickup fails; None checks nothing.
+
+    The check
+    runs only in physics, with the camera mounted, as
+    :attr:`~coraplex.demonstrations.RobotDemonstration.simulated_perception` does.
+    """
+
+    centring_mask_topic: str | None = None
+    """
+    The topic each mask the centring check of :attr:`centring_camera_type` decides on is
+    published on as an image, see :class:`ImageMaskPublisher`; None publishes none.
     """
 
     friction_cone: mujoco.mjtCone = mujoco.mjtCone.mjCONE_ELLIPTIC
@@ -312,11 +335,44 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         )
 
     def build_context_extensions(self, world: World) -> list[ContextExtension]:
-        return [
-            RobotAccess(
-                robot=world.get_semantic_annotations_by_type(self.used_robot)[0]
+        """
+        Give the plan access to the robot and, with the gripper at each pre-grasp pose,
+        let it take a camera image if
+        :attr:`~coraplex.demonstrations.RobotDemonstration.simulated_perception` is set
+        and check the object is centred by :attr:`centring_camera_type` if that is set.
+        """
+        robot_access = RobotAccess(
+            robot=world.get_semantic_annotations_by_type(self.used_robot)[0]
+        )
+        transformations = []
+        if self.simulated_perception is not None:
+            transformations.append(
+                CaptureCameraFrameBeforeGrasp(
+                    capture_frame=self.simulated_perception.capture_frame
+                )
             )
-        ]
+        if self.centring_camera_type is not None and self.simulation is not None:
+            [camera] = world.get_semantic_annotations_by_type(self.centring_camera_type)
+            mask_publisher = (
+                None
+                if self.centring_mask_topic is None
+                else ImageMaskPublisher(
+                    node=self.ros_node, topic=self.centring_mask_topic
+                )
+            )
+            transformations.append(
+                CheckObjectCentredBeforeGrasp(
+                    render_object_mask=partial(
+                        self.simulation.render_body_mask, camera=camera
+                    ),
+                    show_mask=None
+                    if mask_publisher is None
+                    else mask_publisher.publish,
+                )
+            )
+        if not transformations:
+            return [robot_access]
+        return [robot_access, PlanRewriting(transformations=transformations)]
 
     def build_statechart(self, context: StatechartContext) -> Statechart:
         """
@@ -402,12 +458,16 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         :param standing_pose: Where the robot's base stands at the table.
         :param grasp: The grasp the object is taken by.
         :param arm: The arm that takes the object.
-        :return: The steps driving to ``standing_pose``, taking the object with the torso
-            raised, and parking the arm with the torso lowered to carry it.
+        :return: The steps driving to ``standing_pose``, looking at the object with the
+            torso raised, taking the object, and parking the arm with the torso lowered
+            to carry it.
         """
         return [
             NavigateAction(planar_goal_pose=standing_pose),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
+            LookAtAction(
+                look_target=Pose.from_xyz_rpy(reference_frame=grasp.graspable.root)
+            ),
             PickUpAction(grasp_candidate=grasp, arm=arm),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),

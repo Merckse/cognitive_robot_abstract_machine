@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from coraplex.querying.grasp_closeness import GraspsByCloseness
-from coraplex.robot_plans.actions.core.navigation import NavigateAction
+from coraplex.robot_plans.actions.core.navigation import LookAtAction, NavigateAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkArmsAction
 from demo_lab_cereal_to_shelf import LabCerealShelvingDemonstration
@@ -129,7 +129,8 @@ class ChipsDisposingDemonstration(LabCerealShelvingDemonstration):
         :param arm: The arm that carries the chips.
         :return: The steps taking the chips from the table by the grasp closest to where
             the robot stands there, driving to the trash can by
-            :meth:`create_trash_can_route` and letting go of the chips over its opening.
+            :meth:`create_trash_can_route`, looking at where the chips are let go of, and
+            letting go of them over its opening.
         """
         chips = world.get_semantic_annotation_by_name(TidyUpBody.CHIPS)
         taking_pose = self.compute_reaching_pose(target_pose=chips.root.global_pose)
@@ -145,15 +146,13 @@ class ChipsDisposingDemonstration(LabCerealShelvingDemonstration):
                 world.root,
             )
         )
+        drop_pose = self.compute_drop_pose(trash_can=trash_can, grasp=grasp)
         return [
             *self.create_taking_steps(standing_pose=taking_pose, grasp=grasp, arm=arm),
             *self.create_trash_can_route(world=world, dropping_pose=dropping_pose),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
-            PlaceAction(
-                arm=arm,
-                graspable=chips,
-                goal_pose=self.compute_drop_pose(trash_can=trash_can, grasp=grasp),
-            ),
+            LookAtAction(look_target=drop_pose),
+            PlaceAction(arm=arm, graspable=chips, goal_pose=drop_pose),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]

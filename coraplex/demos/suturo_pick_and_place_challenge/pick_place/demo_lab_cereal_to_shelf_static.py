@@ -13,7 +13,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from coraplex.plans.executors import PhysicallySimulatedPlanExecutor
+from coraplex.robot_plans.actions.core.navigation import LookAtAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
+from cramph.composites import Sequence
 from demo_lab_cereal_to_shelf import LabCerealShelvingDemonstration
 from helper_methods import FixedPose, SpotOnSurface
 from typing_extensions import TYPE_CHECKING
@@ -83,11 +85,18 @@ class StaticLabCerealShelvingDemonstration(LabCerealShelvingDemonstration):
 
     def create_cereal_placing_step(
         self, *, world: World, grasp: GraspCandidate, arm: Arm
-    ) -> PlaceAction:
-        return PlaceAction(
-            arm=arm,
-            graspable=grasp.graspable,
-            goal_pose=self.cereal_place_pose.to_pose(world=world),
+    ) -> Sequence:
+        """
+        Differs from
+        :meth:`~demo_lab_cereal_to_shelf.LabCerealShelvingDemonstration.create_cereal_placing_step`
+        in looking at :attr:`cereal_place_pose` before setting the cereal down there.
+        """
+        place_pose = self.cereal_place_pose.to_pose(world=world)
+        return Sequence(
+            nodes=[
+                LookAtAction(look_target=place_pose),
+                PlaceAction(arm=arm, graspable=grasp.graspable, goal_pose=place_pose),
+            ]
         )
 
 

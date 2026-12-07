@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass
+from functools import partial
 
-from typing_extensions import TYPE_CHECKING, Generic
+from typing_extensions import TYPE_CHECKING, Callable, Generic
 
 from coraplex.datastructures.enums import (
     DetectionTechnique,
@@ -17,6 +18,7 @@ from coraplex.datastructures.enums import (
 )
 from coraplex.exceptions import (
     GraspHasNoClosingGoal,
+    ObjectNotCentredInImage,
     ReachHasNoFinalApproach,
 )
 from coraplex.locations.locations import ReachabilityLocation
@@ -51,6 +53,7 @@ from coraplex.robot_plans.actions.core.robot_body import (
 from coraplex.robot_plans.mixins import ReattachesBranches
 from cramph.composites import Sequence, StatementNode
 from cramph.node import StatechartNode
+from cramph.threaded_nodes import FunctionCall
 from giskardpy.motion_statechart.tasks.drive_tasks import HolonomicBaseGoal
 from giskardpy.motion_statechart.monitors.overwrite_state_monitors import SetOdometry
 from giskardpy.motion_statechart.tasks.gripper import MoveFingers
@@ -75,17 +78,19 @@ from coraplex.plans.context_extensions import RobotAccess
 from cramph.context import StatechartContext
 
 if TYPE_CHECKING:
+    from semantic_digital_twin.datastructures.image_mask import ImageMask
     from semantic_digital_twin.world import World
+    from semantic_digital_twin.world_description.world_entity import Body
 
 
 # %% perceiving before a grasp
 
 
 @dataclass
-class DetectBeforeGrasp(SequentialInsertion[ReachAction]):
+class InsertionBeforeFinalApproach(SequentialInsertion[ReachAction], ABC):
     """
-    Looks at the object and detects it before a reach makes its final approach, so that
-    the approach acts on a freshly perceived pose instead of the one the world holds.
+    Inserts steps into a reach right before its final approach, while the gripper waits
+    at the pre-grasp pose.
     """
 
     @property
@@ -129,6 +134,14 @@ class DetectBeforeGrasp(SequentialInsertion[ReachAction]):
     def anchor(self, plan_node: ReachAction) -> StatechartNode:
         return self.final_approach(plan_node)
 
+
+@dataclass
+class DetectBeforeGrasp(InsertionBeforeFinalApproach):
+    """
+    Looks at the object and detects it before a reach makes its final approach, so that
+    the approach acts on a freshly perceived pose instead of the one the world holds.
+    """
+
     def nodes_to_insert(self, plan_node: ReachAction) -> list[StatechartNode]:
         approached_pose = plan_node.grasp_pose_sequence(
             reference_T_grasp=plan_node.grasp_candidate.grasp_pose,
@@ -143,6 +156,72 @@ class DetectBeforeGrasp(SequentialInsertion[ReachAction]):
                 accept_first_if_multiple=True,
             ),
         ]
+
+
+@dataclass(kw_only=True)
+class CaptureCameraFrameBeforeGrasp(InsertionBeforeFinalApproach):
+    """
+    Takes one camera image before a reach makes its final approach, showing the object
+    from the pre-grasp pose.
+    """
+
+    capture_frame: Callable[[], None]
+    """
+    Takes and publishes the image.
+    """
+
+    def nodes_to_insert(self, plan_node: ReachAction) -> list[StatechartNode]:
+        return [FunctionCall(function=self.capture_frame)]
+
+
+@dataclass(kw_only=True)
+class CheckObjectCentredBeforeGrasp(InsertionBeforeFinalApproach):
+    """
+    Fails a reach before its final approach unless a camera sees the reach's object in
+    the centre of its image, from the pre-grasp pose.
+    """
+
+    render_object_mask: Callable[..., ImageMask]
+    """
+    Renders the pixels of the camera's image that show the body it is given as ``body``.
+    """
+
+    centre_region_fraction: float = 0.5
+    """
+    How wide and high the region in the middle of the image is that the middle of the
+    object's pixels has to lie in, as a share of the image's width and height.
+    """
+
+    show_mask: Callable[..., None] | None = None
+    """
+    Shows each mask the check renders, given as ``mask`` with the
+    ``centre_region_fraction``; None shows none.
+    """
+
+    def nodes_to_insert(self, plan_node: ReachAction) -> list[StatechartNode]:
+        return [
+            FunctionCall(
+                function=partial(
+                    self.check_object_centred,
+                    body=plan_node.grasp_candidate.graspable.root,
+                ),
+                failure_types=(ObjectNotCentredInImage,),
+            )
+        ]
+
+    def check_object_centred(self, *, body: Body) -> None:
+        """
+        :param body: The object the reach is aimed at.
+        :raises ObjectNotCentredInImage: If the camera does not see ``body`` in the
+            centre region of its image.
+        """
+        mask = self.render_object_mask(body=body)
+        if self.show_mask is not None:
+            self.show_mask(
+                mask=mask, centre_region_fraction=self.centre_region_fraction
+            )
+        if not mask.is_centred(centre_region_fraction=self.centre_region_fraction):
+            raise ObjectNotCentredInImage(body=body)
 
 
 # %% opening what the object lies in

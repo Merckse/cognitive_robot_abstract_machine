@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from semantic_digital_twin.robots.robot_parts import AbstractRobot, Arm
     from semantic_digital_twin.semantic_annotations.semantic_annotations import Room
     from semantic_digital_twin.world_description.world_entity import (
+        Body,
         SemanticAnnotation,
     )
 
@@ -117,6 +118,28 @@ class ReachHasNoFinalApproach(DataclassException):
 
     def suggest_correction(self) -> str:
         return "ask for the final approach only once the reach has been expanded"
+
+
+@dataclass
+class ObjectNotCentredInImage(DataclassException):
+    """
+    Raised when a camera does not see the object a reach is aimed at in the centre of
+    its image, from the pose the reach waits at before its final approach.
+    """
+
+    body: Body
+    """
+    The object the reach is aimed at.
+    """
+
+    def error_message(self) -> str:
+        return f"The camera does not see {self.body.name} in the centre of its image."
+
+    def suggest_correction(self) -> str:
+        return (
+            "correct the pose the world holds for the object, or reach for it by "
+            "another grasp"
+        )
 
 
 @dataclass

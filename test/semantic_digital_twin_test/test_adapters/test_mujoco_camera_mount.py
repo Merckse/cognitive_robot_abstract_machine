@@ -26,6 +26,7 @@ from semantic_digital_twin.specifications.kinematic_structure_entities import (
 )
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.geometry import Scale
+from semantic_digital_twin.world_description.world_entity import Body
 
 from ...pytest_environment import runs_in_continuous_integration
 
@@ -195,3 +196,66 @@ def test_mounted_camera_renders_what_the_pinhole_camera_sees(
         [columns.min(), columns.max() + 1], expected_columns, atol=1.0
     )
     numpy.testing.assert_allclose([rows.min(), rows.max() + 1], expected_rows, atol=1.0)
+
+
+# %% which pixels show a body
+
+
+@pytest.fixture
+def box_body(camera_facing_a_box: CameraFacingABox) -> Body:
+    """
+    The body of the cube the camera faces.
+    """
+    world = camera_facing_a_box.camera.root._world
+    return world.get_body_by_name("box")
+
+
+@pytest.mark.skipif(
+    not runs_in_continuous_integration(), reason="MuJoCo tests only run in CI"
+)
+@pytest.mark.parametrize("camera_resolution", [CameraResolution(width=160, height=120)])
+def test_the_mask_of_a_body_covers_the_pixels_that_show_it(
+    camera_facing_a_box: CameraFacingABox, camera_simulation: MujocoSim, box_body: Body
+) -> None:
+    """
+    Every pixel showing the cube's front face belongs to the cube's mask.
+    """
+    camera = camera_facing_a_box.camera
+    resolution = camera.resolution
+    depth = camera_simulation.simulator.capture_depth(
+        camera_name=camera.root.name.name,
+        height=resolution.height,
+        width=resolution.width,
+    ).result
+    face_distance = (
+        camera_facing_a_box.box_center[0] - camera_facing_a_box.box_edge_length / 2
+    )
+    front_face = numpy.isclose(depth, face_distance, atol=1e-3)
+
+    mask = camera_simulation.render_body_mask(camera=camera, body=box_body)
+
+    assert mask.pixels.shape == (resolution.height, resolution.width)
+    assert mask.pixels[front_face].all()
+
+
+@pytest.mark.skipif(
+    not runs_in_continuous_integration(), reason="MuJoCo tests only run in CI"
+)
+@pytest.mark.parametrize("camera_resolution", [CameraResolution(width=160, height=120)])
+def test_the_mask_of_a_body_leaves_out_the_background(
+    camera_facing_a_box: CameraFacingABox, camera_simulation: MujocoSim, box_body: Body
+) -> None:
+    """
+    Nothing lies along the optical axis, so the pixel at the principal point is not part
+    of the cube's mask.
+    """
+    camera = camera_facing_a_box.camera
+    pinhole = PinholeCameraModel.from_field_of_view(
+        resolution=camera.resolution, field_of_view=camera.field_of_view
+    )
+
+    mask = camera_simulation.render_body_mask(camera=camera, body=box_body)
+
+    assert not mask.pixels[
+        int(float(pinhole.principal_point.y)), int(float(pinhole.principal_point.x))
+    ]

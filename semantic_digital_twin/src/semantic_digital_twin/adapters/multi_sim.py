@@ -56,6 +56,7 @@ from semantic_digital_twin.callbacks.callback import (
     StateChangeCallback,
 )
 from semantic_digital_twin.datastructures.camera_model import PinholeCameraModel
+from semantic_digital_twin.datastructures.image_mask import ImageMask
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.datastructures.unique_entity_names import UniqueEntityNames
 from semantic_digital_twin.exceptions import (
@@ -5046,6 +5047,33 @@ class MujocoSim(MultiSim):
                 ),
                 servo_commands=self.synchronizer.servo_commands,
             )
+
+    def render_body_mask(self, *, camera: Camera, body: Body) -> ImageMask:
+        """
+        :param camera: A camera mounted in the simulation by :meth:`MujocoCamera.mount`.
+        :param body: The body to find in the camera's image.
+        :return: The pixels of the camera's image that show ``body`` itself, not a body
+            attached to it.
+        :raises MujocoEntityNotFoundError: If ``body`` is not part of the simulation.
+        """
+        resolution = camera.resolution
+        segmentation = self.simulator.capture_segmentation(
+            camera_name=camera.root.name.name,
+            height=resolution.height,
+            width=resolution.width,
+        ).result
+        model = self.simulator._mj_model
+        body_name = self.synchronizer.element_names.of(body)
+        body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, body_name)
+        if body_id < 0:
+            raise MujocoEntityNotFoundError(
+                entity_name=body_name, entity_type=mujoco.mjtObj.mjOBJ_BODY
+            )
+        geometries_of_the_body = numpy.flatnonzero(model.geom_bodyid == body_id)
+        return ImageMask(
+            pixels=(segmentation[..., 1] == mujoco.mjtObj.mjOBJ_GEOM)
+            & numpy.isin(segmentation[..., 0], geometries_of_the_body)
+        )
 
     def restore_snapshot(self, *, snapshot: MujocoSimulationSnapshot) -> None:
         """

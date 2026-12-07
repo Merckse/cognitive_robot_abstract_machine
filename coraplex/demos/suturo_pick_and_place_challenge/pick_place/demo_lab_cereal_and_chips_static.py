@@ -10,7 +10,8 @@ Run it from this folder::
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import StrEnum
 
 import numpy as np
 from chips_disposal import ChipsDisposingDemonstration
@@ -18,12 +19,51 @@ from coraplex.plans.executors import PhysicallySimulatedPlanExecutor
 from demo_lab_cereal_to_shelf_static import StaticLabCerealShelvingDemonstration
 from helper_methods import SceneBody, TidyUpBody
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
+from robokudo.descriptors.camera_configs.config_hsr_ros2 import HsrRos2CameraConfig
+from robokudo.io.simulated_camera import RoboKudoSimulatedPerception
+from semantic_digital_twin.robots.hsrb import HSRBHandCamera
 from semantic_digital_twin.world_description.connections import FixedConnection
 from typing_extensions import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from coraplex.plans.executors import PlanExecutor
     from semantic_digital_twin.world import World
+
+# %% the hand camera
+
+
+class HandCameraName(StrEnum):
+    """
+    Where the simulated hand camera of the HSR publishes its images.
+    """
+
+    COLOR_TOPIC = "/hand_camera/image_raw/compressed"
+    """
+    The topic of the color images.
+    """
+
+    DEPTH_TOPIC = "/hand_camera/depth/compressedDepth"
+    """
+    The topic of the depth images, which the simulation renders though the real hand
+    camera has no depth.
+    """
+
+    CAMERA_INFO_TOPIC = "/hand_camera/camera_info"
+    """
+    The topic of the calibration.
+    """
+
+    OPTICAL_FRAME = "hand_camera_frame"
+    """
+    The frame the images are taken in.
+    """
+
+    OBJECT_MASK_TOPIC = "/hand_camera/object_mask"
+    """
+    The topic of the masks the centring check decides on, the object white and the
+    centre region framed in grey.
+    """
+
 
 # %% the demonstration
 
@@ -88,6 +128,7 @@ def main(
     collision_avoidance: bool = True,
     debug: bool = False,
     headless: bool = False,
+    takes_camera_images: bool = True,
 ) -> World:
     """
     Run the demonstration.
@@ -99,13 +140,36 @@ def main(
     :param debug: Whether to run in debug mode, publishing every copy of the world a
         candidate is tried in.
     :param headless: Whether the physics runs without a viewer.
+    :param takes_camera_images: Whether the HSR's hand camera publishes an image on the
+        topics of :class:`HandCameraName` each time the gripper reaches the pre-grasp
+        pose of an object, and the pickup fails unless the hand camera sees the object
+        in the centre of its image there, publishing the mask it decides on on
+        :attr:`HandCameraName.OBJECT_MASK_TOPIC`. Both need the physics of
+        :class:`~coraplex.plans.executors.PhysicallySimulatedPlanExecutor`.
     :return: The world the cereal was put away and the chips thrown away in.
     """
+    hand_camera_configuration = replace(
+        HsrRos2CameraConfig(),
+        topic_color=HandCameraName.COLOR_TOPIC,
+        topic_depth=HandCameraName.DEPTH_TOPIC,
+        topic_camera_info=HandCameraName.CAMERA_INFO_TOPIC,
+        tf_from=HandCameraName.OPTICAL_FRAME,
+    )
     return StaticLabCerealAndChipsDemonstration(
         executor_type=executor_type,
         collision_avoidance=collision_avoidance,
         debug=debug,
         headless=headless,
+        simulated_perception=RoboKudoSimulatedPerception(
+            camera_type=HSRBHandCamera,
+            camera_topics=hand_camera_configuration,
+            camera_frames=hand_camera_configuration,
+            analysis_engine=None,
+        )
+        if takes_camera_images
+        else None,
+        centring_camera_type=HSRBHandCamera if takes_camera_images else None,
+        centring_mask_topic=HandCameraName.OBJECT_MASK_TOPIC,
     ).run()
 
 

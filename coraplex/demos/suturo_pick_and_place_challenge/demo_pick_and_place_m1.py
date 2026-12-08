@@ -1501,12 +1501,10 @@ class PickAndPlaceDemonstration(RobotDemonstration):
     robot throws an object of any other category away.
     """
 
-    table_viewing_spot: Pose2D = field(
-        default_factory=lambda: Pose2D.from_xy_yaw(x=3.6, y=5.705, yaw=np.pi)
-    )
+    table_viewing_distance: float = 0.635
     """
-    Where the robot's base stands to look at the dining table, in the world frame: east
-    of the table, facing it.
+    How far before the edge of the dining table the robot's base stands to look at the
+    table, in meters.
     """
 
     table_survey_height: float = 0.4
@@ -1934,8 +1932,9 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         """
         :param world: The world the plan is performed in.
         :return: The steps lowering the torso, parking the arm, saying where the robot
-            drives, driving along a planned path to :attr:`table_viewing_spot`, and
-            raising the torso to look at the dining table.
+            drives, driving along a planned path to the pose
+            :meth:`compute_table_viewing_pose` gives, and raising the torso to look at
+            the dining table.
         """
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
         return [
@@ -1943,12 +1942,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
             ParkArmsAction(arms=robot.all_arms),
             SayAction(sentence=Announcement.DRIVING_TO_DINING_TABLE.value),
             PathPlanningNavigateAction(
-                planar_goal_pose=Pose2D.from_xy_yaw(
-                    x=self.table_viewing_spot.x,
-                    y=self.table_viewing_spot.y,
-                    yaw=self.table_viewing_spot.yaw,
-                    reference_frame=world.root,
-                ),
+                planar_goal_pose=self.compute_table_viewing_pose(world=world),
                 obstacle_clearance=self.obstacle_clearance,
             ),
             MoveTorsoAction(torso_state=TorsoState.HIGH),
@@ -1960,6 +1954,28 @@ class PickAndPlaceDemonstration(RobotDemonstration):
                 )
             ),
         ]
+
+    def compute_table_viewing_pose(self, *, world: World) -> Pose2D:
+        """
+        :param world: The kitchen.
+        :return: Where the robot's base stands on the floor to look at the dining table,
+            in the world frame: :attr:`table_viewing_distance` before the middle of the
+            table's edge its x axis points to, facing the table.
+        """
+        [dining_table] = world.get_semantic_annotations_by_type(DiningTable)
+        table_box = dining_table.root.collision.as_bounding_box_collection_in_frame(
+            dining_table.root
+        ).bounding_box()
+        edge_middle = Pose.from_xyz_rpy(
+            x=table_box.max_x,
+            y=(table_box.min_y + table_box.max_y) / 2,
+            yaw=np.pi,
+            reference_frame=dining_table.root,
+        )
+        return self.compute_reaching_pose(
+            target_pose=world.transform(edge_middle, world.root),
+            distance=self.table_viewing_distance,
+        )
 
     def find_dining_table_area(self, *, world: World) -> SurveyedArea:
         """

@@ -119,7 +119,7 @@ from perception.robot.shelf_ontology import (
     Snack,
     Soda,
 )
-from speech.say_action import SayAction
+from speech.say_action import RobotVoiceAction, SayAction
 
 if TYPE_CHECKING:
     from coraplex.plans.executors import PlanExecutor
@@ -621,8 +621,8 @@ class PlacePosesOnShelfLayer(Iterable[Pose]):
     @property
     def held_object_yaw(self) -> float:
         """
-        How the held object is turned about the vertical of the layer's supporting surface
-        for the hand holding it by :attr:`grasp` to point into the cabinet.
+        How the held object is turned about the vertical of the layer's supporting
+        surface for the hand holding it by :attr:`grasp` to point into the cabinet.
         """
         inward_x, inward_y = self.front.inward_direction
         return GraspApproach(grasp=self.grasp).compute_object_yaw(
@@ -1008,8 +1008,8 @@ class ObjectSurvey(ABC):
 @dataclass(kw_only=True)
 class WorldModelSurvey(ObjectSurvey):
     """
-    Sees what a perfect camera of the robot would see: the graspable objects of the world
-    model in the area that are in view of the robot's camera.
+    Sees what a perfect camera of the robot would see: the graspable objects of the
+    world model in the area that are in view of the robot's camera.
     """
 
     robot: AbstractRobot
@@ -1133,23 +1133,6 @@ class LoggingVoice(Voice):
         self.ros_node.get_logger().info(sentence)
 
 
-class RobotVoiceAction(StrEnum):
-    """
-    The action of the HSR's speech engine that says a sentence and finishes once the
-    sentence is said.
-    """
-
-    SERVER = "/talk_request_action"
-    """
-    The name the speech engine serves the action under.
-    """
-
-    INTERFACE = "tmc_voice_msgs/action/TalkRequest"
-    """
-    The action's interface, provided by the robot's ROS workspace.
-    """
-
-
 @dataclass(kw_only=True)
 class RobotVoice(LoggingVoice):
     """
@@ -1158,8 +1141,8 @@ class RobotVoice(LoggingVoice):
 
     voice_connection_timeout: float = 2.0
     """
-    How long the robot waits for its speech engine to listen before it leaves a
-    sentence unsaid, in seconds.
+    How long the robot waits for its speech engine to listen before it leaves a sentence
+    unsaid, in seconds.
     """
 
     talk_request_client: ActionClient = field(init=False)
@@ -1392,8 +1375,10 @@ class PickAndPlaceDemonstration(RobotDemonstration):
     scene_joints_movable: bool = False
     """
     Whether the joints of the scene can move, see
-    :attr:`RobotDemonstration.scene_joints_movable`. Held still, the cupboard's doors stay
-    as wide open as :meth:`populate_scene` leaves them.
+    :attr:`RobotDemonstration.scene_joints_movable`.
+
+    Held still, the cupboard's doors stay as wide open as :meth:`populate_scene` leaves
+    them.
     """
 
     robot_start: HomogeneousTransformationMatrix = field(
@@ -1405,8 +1390,8 @@ class PickAndPlaceDemonstration(RobotDemonstration):
 
     obstacle_clearance: float = 0.12
     """
-    How much further than its base radius the HSR keeps away from furniture and walls, in
-    meters, on its drive to the dining table, so that its parked arm passes them too.
+    How much further than its base radius the HSR keeps away from furniture and walls,
+    in meters, on its drive to the dining table, so that its parked arm passes them too.
     """
 
     trash_can_spot: Pose2D = field(
@@ -1452,6 +1437,7 @@ class PickAndPlaceDemonstration(RobotDemonstration):
     chips_collision_sections: int = 16
     """
     How many flat sides the prism has that stands in for the chips can in collisions.
+
     MuJoCo keeps a cylinder standing on a box from resting flat, so the can would tip
     over on the dining table; a prism stands still on it.
     """
@@ -1547,22 +1533,23 @@ class PickAndPlaceDemonstration(RobotDemonstration):
 
     grasp_position_threshold: float = 0.02
     """
-    How close the hand comes to the grasp before the gripper closes, in meters. Looser
-    than the default of :class:`PickUpAction`, which the real hand did not reach with
-    the box between its fingers.
+    How close the hand comes to the grasp before the gripper closes, in meters.
+
+    Looser than the default of :class:`PickUpAction`, which the real hand did not reach
+    with the box between its fingers.
     """
 
     backing_away_distance: float = 0.2
     """
-    How far the robot drives back from the table with the object it picked up, before
-    it parks the arm, in meters, so the arm does not sweep over the objects beside it.
+    How far the robot drives back from the table with the object it picked up, before it
+    parks the arm, in meters, so the arm does not sweep over the objects beside it.
     """
 
     shelf_standing_distance: float = 0.75
     """
-    How far before the front edge of the layer the robot's base stands to put the
-    cereal on it, in meters: far enough that the cereal in the parked hand stays in
-    front of the open doors, which physics does not let collision avoidance see it hit.
+    How far before the front edge of the layer the robot's base stands to put the cereal
+    on it, in meters: far enough that the cereal in the parked hand stays in front of
+    the open doors, which physics does not let collision avoidance see it hit.
     """
 
     shelf_lining_up_distance: float = 1.2
@@ -1580,8 +1567,8 @@ class PickAndPlaceDemonstration(RobotDemonstration):
 
     drop_clearance: float = 0.05
     """
-    How far above the trash can's rim the bottom of the dropped object is when it is
-    let go, in meters.
+    How far above the trash can's rim the bottom of the dropped object is when it is let
+    go, in meters.
     """
 
     friction_cone: mujoco.mjtCone = mujoco.mjtCone.mjCONE_ELLIPTIC
@@ -1785,9 +1772,9 @@ class PickAndPlaceDemonstration(RobotDemonstration):
     def acquire_world(self) -> World:
         """
         Obtain the world as :meth:`RobotDemonstration.acquire_world` does, in which the
-        whole HSR may touch the food throughout the run, as physics never counts a carried
-        object as held, so avoiding the one in the hand would push the base away from it,
-        and the whole HSR may touch the kitchen's floors.
+        whole HSR may touch the food throughout the run, as physics never counts a
+        carried object as held, so avoiding the one in the hand would push the base away
+        from it, and the whole HSR may touch the kitchen's floors.
         """
         world = super().acquire_world()
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
@@ -1814,8 +1801,8 @@ class PickAndPlaceDemonstration(RobotDemonstration):
 
     def build_simulation(self, world: World) -> MujocoSim:
         """
-        Build the physics of :meth:`RobotDemonstration.build_simulation` with the contacts
-        of :attr:`friction_cone` and :attr:`impedance_ratio`.
+        Build the physics of :meth:`RobotDemonstration.build_simulation` with the
+        contacts of :attr:`friction_cone` and :attr:`impedance_ratio`.
         """
         return MujocoSim(
             world=world,
@@ -1988,10 +1975,11 @@ class PickAndPlaceDemonstration(RobotDemonstration):
         self, *, world: World, survey: ObjectSurvey, voice: Voice
     ) -> TableClearing:
         """
-        Says what the robot sees on the dining table and where, logs where each of
-        those objects stands, and says what the robot does with them.
+        Says what the robot sees on the dining table and where, logs where each of those
+        objects stands, and says what the robot does with them.
 
-        :param world: The world the plan is performed in, the robot looking at the table.
+        :param world: The world the plan is performed in, the robot looking at the
+            table.
         :param survey: What the robot sees through.
         :param voice: How the robot speaks.
         :return: What the robot does with the objects on the dining table.

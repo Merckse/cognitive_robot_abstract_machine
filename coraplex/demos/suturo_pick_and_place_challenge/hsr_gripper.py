@@ -17,7 +17,7 @@ from enum import StrEnum
 from rclpy.task import Future
 from tmc_control_msgs.action import GripperApplyEffort, GripperSetDistance
 
-from coraplex.plans.executors import RealRobotPlanExecutor
+from coraplex.pumas_navigation import PumasPlanExecutor
 from coraplex.plans.plan_transformation import ConfigurationTransformation
 from coraplex.robot_plans.mixins import OperatesGripper
 from cramph.data_types import ObservationStateValue
@@ -243,10 +243,11 @@ class DriveHsrGripperThroughItsActionServers(
 
 
 @dataclass(kw_only=True)
-class HsrRealRobotPlanExecutor(RealRobotPlanExecutor):
+class HsrRealRobotPlanExecutor(PumasPlanExecutor):
     """
-    Differs from :class:`RealRobotPlanExecutor` in opening and closing the real HSR's
-    gripper through its action servers, see :class:`DriveHsrGripperThroughItsActionServers`.
+    Differs from :class:`~coraplex.pumas_navigation.PumasPlanExecutor` in opening and
+    closing the real HSR's gripper through its action servers, see
+    :class:`DriveHsrGripperThroughItsActionServers`.
     """
 
     def __post_init__(self) -> None:

@@ -21,8 +21,8 @@ from semantic_digital_twin.world import World
 class LocalizationMapKitchenEnvironment(KitchenEnvironment):
     """
     The :class:`KitchenEnvironment` with its kitchen run, island, sofa, coffee table and
-    cupboard placed where the localization map ``apartment_master1_e57`` shows them,
-    and with a cupboard that has no doors.
+    cupboard placed where the localization map ``apartment_master1_e57`` shows them, and
+    with a cupboard that has no doors.
     """
 
     measurements: KitchenMeasurements = field(
@@ -48,6 +48,7 @@ class LocalizationMapKitchenEnvironment(KitchenEnvironment):
 
     def _build_cupboard(self, *, world: World) -> None:
         """
-        Add the cupboard without doors, unlike :meth:`KitchenEnvironment._build_cupboard`.
+        Add the cupboard without doors, unlike
+        :meth:`KitchenEnvironment._build_cupboard`.
         """
         self._build_open_cupboard(world=world)

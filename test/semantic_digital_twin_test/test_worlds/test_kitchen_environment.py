@@ -29,6 +29,14 @@ def visual_world_bounds(world: World, body_name: str) -> np.ndarray:
     return mesh.bounds
 
 
+def floor_position(world: World, body_name: str) -> np.ndarray:
+    """
+    Return the x and y of a body's origin in the world root frame.
+    """
+    body = world.get_body_by_name(name=body_name)
+    return world.compute_forward_kinematics_np(root=world.root, tip=body)[:2, 3]
+
+
 # %% handle placement
 
 
@@ -133,3 +141,65 @@ def test_the_island_worktop_still_carries_its_cooktop() -> None:
     assert worktop.get_objects_of_type(object_type=Cooktop) == [
         world.get_semantic_annotation_by_name(name="sideboard_cooktop")
     ]
+
+
+# %% placements
+
+
+def test_the_refrigerator_side_facing_its_wall_stands_at_its_measured_position() -> (
+    None
+):
+    """
+    The refrigerator side facing the refrigerator wall lies on the measured root X.
+    """
+    environment = KitchenEnvironment()
+    world = environment.create_world()
+
+    assert np.isclose(
+        visual_world_bounds(world, "refrigerator")[0, 0],
+        environment.measurements.refrigerator_left_x,
+    )
+
+
+def test_the_coffee_table_stands_at_its_measured_centre() -> None:
+    """
+    The coffee table top is centred on the measured root X and Y.
+    """
+    environment = KitchenEnvironment()
+    world = environment.create_world()
+
+    assert np.allclose(
+        floor_position(world, "coffee_table"),
+        [
+            environment.measurements.coffee_table_center_x,
+            environment.measurements.coffee_table_center_y,
+        ],
+    )
+
+
+def test_the_cupboard_stands_at_its_measured_centre() -> None:
+    """
+    The cupboard carcass is centred on the measured root X and Y.
+    """
+    environment = KitchenEnvironment()
+    world = environment.create_world()
+
+    assert np.allclose(
+        floor_position(world, "cupboard"),
+        [
+            environment.measurements.cupboard_center_x,
+            environment.measurements.cupboard_center_y,
+        ],
+    )
+
+
+# %% the cupboard
+
+
+def test_the_cupboard_has_no_doors() -> None:
+    """
+    The cupboard is open at the front, as the real one is.
+    """
+    world = KitchenEnvironment().create_world()
+
+    assert world.get_semantic_annotation_by_name(name="cupboard").doors == []

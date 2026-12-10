@@ -311,7 +311,7 @@ class KitchenWindowWall:
     """
     Observed main room-facing wall plane in metres.
     """
-    start_y: float = -2.510
+    start_y: float = -2.710
     """
     Existing wall endpoint beside the kitchen run in metres.
     """
@@ -729,18 +729,19 @@ class KitchenSofa:
 @dataclass(kw_only=True)
 class KitchenMeasurements:
     """
-    Kitchen dimensions and placements in the registered model root frame.
+    Kitchen dimensions and placements in the root frame, which is registered to the
+    robot's localization map ``apartment_master1_e57``.
     """
 
-    wall_interior_y: float = -2.480
+    wall_interior_y: float = -2.68
     """
     Observed interior plane behind the kitchen run in metres.
     """
-    refrigerator_wall_interior_x: float = 0.0315
+    refrigerator_wall_interior_x: float = 0.105
     """
     Observed interior plane beside the refrigerator in metres.
     """
-    refrigerator_return_interior_y: float = -1.4812
+    refrigerator_return_interior_y: float = -1.71
     """
     Observed kitchen-facing plane of the short wall return in metres.
     """
@@ -751,6 +752,10 @@ class KitchenMeasurements:
     refrigerator_return_left_x: float = -0.29
     """
     Nominal return endpoint toward the adjacent wall along root X in metres.
+    """
+    refrigerator_left_x: float = 0.545
+    """
+    Root X coordinate of the refrigerator side facing the refrigerator wall in metres.
     """
     refrigerator_depth: float = 0.581
     """
@@ -776,11 +781,11 @@ class KitchenMeasurements:
     """
     Right oven-side drawer mounting correction toward the room in metres.
     """
-    island_center_x: float = 3.52835439
+    island_center_x: float = 3.59
     """
     Measured island corpus centre along root X in metres.
     """
-    island_center_y: float = 0.46312429
+    island_center_y: float = 0.209
     """
     Measured island corpus centre along root Y in metres.
     """
@@ -788,17 +793,33 @@ class KitchenMeasurements:
     """
     Measured island orientation about the root vertical axis in radians.
     """
-    sofa_center_x: float = 3.70718969
+    sofa_center_x: float = 3.78
     """
-    Fitted sofa centre along root X in metres.
+    Sofa centre along root X in metres.
     """
-    sofa_center_y: float = 1.23349163
+    sofa_center_y: float = 0.977
     """
-    Fitted sofa centre along root Y under the island-clearance constraint in metres.
+    Sofa centre along root Y in metres.
     """
     sofa_yaw: float = 4.719151098618833
     """
     Fitted sofa orientation about the root vertical axis in radians.
+    """
+    coffee_table_center_x: float = 4.49
+    """
+    Coffee table centre along root X in metres.
+    """
+    coffee_table_center_y: float = 2.225
+    """
+    Coffee table centre along root Y in metres.
+    """
+    cupboard_center_x: float = 4.78
+    """
+    Cupboard carcass centre along root X in metres; its open front faces root -X.
+    """
+    cupboard_center_y: float = 4.71
+    """
+    Cupboard carcass centre along root Y in metres.
     """
     window_wall: KitchenWindowWall = field(default_factory=KitchenWindowWall)
     """
@@ -1063,10 +1084,8 @@ class KitchenEnvironment(WorldSource):
                 + fridge_door_top_gap
                 + fridge_top_plate_height
             )
-            south_wall_inner_surface_x = 0.025
-            fridge_wall_gap = 0.478
             fridge_counter_boundary_x = (
-                south_wall_inner_surface_x + fridge_wall_gap + fridge_width
+                self.measurements.refrigerator_left_x + fridge_width
             )
             fridge_center_x = fridge_counter_boundary_x - fridge_width / 2
             fridge_pose = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
@@ -2261,7 +2280,9 @@ class KitchenEnvironment(WorldSource):
             # %% Cupboard
             cupboard_scale = Scale(x=0.43, y=0.80, z=2.02)
             cupboard_pose = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                x=4.55, y=4.72, z=1.01
+                x=self.measurements.cupboard_center_x,
+                y=self.measurements.cupboard_center_y,
+                z=cupboard_scale.z / 2,
             )
             cupboard = Cupboard.get_annotation_specification(
                 name="cupboard",
@@ -2282,62 +2303,6 @@ class KitchenEnvironment(WorldSource):
                 for shape in shelf.root.visual.shapes:
                     shape.color = NamedColor.WHITE.color
                 cupboard.add_object(stored_object=shelf)
-
-            cupboard_door_height, cupboard_door_width = 1.055, 0.40
-            cupboard_door_z_relative = -(cupboard_scale.z / 2) + (
-                cupboard_door_height / 2
-            )
-            cupboard_door_x_relative = -(cupboard_scale.x / 2) - 0.01
-            cupboard_door_scale = Scale(
-                x=0.02, y=cupboard_door_width, z=cupboard_door_height
-            )
-
-            for i, (side, limits, y_off) in enumerate(
-                [("left", [0.0, np.pi / 2], -0.40), ("right", [-np.pi / 2, 0.0], 0.40)]
-            ):
-                hinge_pose = (
-                    cupboard_pose
-                    @ HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                        x=cupboard_door_x_relative, y=y_off, z=cupboard_door_z_relative
-                    )
-                )
-                hinge_T_door = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                    y=0.2 if side == "left" else -0.2
-                )
-                door = Door.create_with_new_body_in_world(
-                    world=world,
-                    name=f"cupboard_door_{side}",
-                    world_root_T_self=hinge_pose @ hinge_T_door,
-                    parent_connection_specification=self._door_hinge_specification(
-                        axis=Vector3Dimensional.Z(),
-                        hinge_T_door=hinge_T_door,
-                        lower_angle=limits[0],
-                        upper_angle=limits[1],
-                    ),
-                    scale=cupboard_door_scale,
-                )
-                for shape in door.root.visual.shapes:
-                    shape.color = NamedColor.WHITE.color
-                cupboard.add(part=door)
-
-                handle = Handle.get_annotation_specification(
-                    name=f"cupboard_handle_{side}",
-                    root_specification=Handle.get_default_root_kinematic_structure_entity_specification(
-                        scale=Scale(x=0.04, y=0.04, z=0.04),
-                        thickness=0.02,
-                    ),
-                ).spawn(
-                    world=world,
-                    parent_T_self=hinge_pose
-                    @ HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-                        x=-0.03,
-                        y=0.15 if side == "left" else -0.15,
-                        roll=np.pi / 2,
-                    ),
-                )
-                for shape in handle.root.visual.shapes:
-                    shape.color = NamedColor.GRAY.color
-                door.add(part=handle)
 
             # %% Desk
             desk_length, desk_width, desk_height = 0.60, 1.20, 0.75
@@ -2551,7 +2516,10 @@ class KitchenEnvironment(WorldSource):
         length, width, height = 0.37, 0.91, 0.44
         thick, color = 0.02, NamedColor.WHITE.color
         pose = HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
-            x=4.22, y=2.621, z=height, yaw=np.pi
+            x=self.measurements.coffee_table_center_x,
+            y=self.measurements.coffee_table_center_y,
+            z=height,
+            yaw=np.pi,
         )
 
         table = Table.create_with_new_body_in_world(

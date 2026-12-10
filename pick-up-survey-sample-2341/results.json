@@ -1,0 +1,626 @@
+{
+ "__json_type__": "pick_up_survey_trials.SurveyResults",
+ "results": {
+  "__collection_type__": "builtins.list",
+  "__items__": [
+   {
+    "__json_type__": "pick_up_survey_trials.TrialResult",
+    "trial": {
+     "__json_type__": "pick_up_survey_trials.PickUpTrial",
+     "index": 0,
+     "object_name": "DISHWASHER_TAB",
+     "object_scale": 1.0,
+     "standing_pose": {
+      "__json_type__": "pick_up_survey_trials.StandingPose",
+      "distance": 0.45,
+      "bearing_degrees": 0.0,
+      "heading_offset_degrees": 0.0
+     },
+     "grasp_height_fraction": 0.5,
+     "object_yaw_degrees": 0.0,
+     "surface_height": null,
+     "neighbor_name": null,
+     "neighbor_gap": 0.0
+    },
+    "verdict": {
+     "__json_type__": "pick_up_survey_trials.TrialVerdict",
+     "name": "STALLED"
+    },
+    "failed_step": "PickUpAction \u203a GraspingAction \u203a ReachAction",
+    "failure_details": {
+     "__collection_type__": "builtins.list",
+     "__items__": [
+      "CartesianPose/position"
+     ]
+    },
+    "message": "CartesianPose/position#9 stopped approaching a goal for 0:00:05.",
+    "measurements": {
+     "__json_type__": "pick_up_survey_trials.TrialMeasurements",
+     "lift_height": -3.653764724731445e-05,
+     "grasp_offset": 0.12196933064537029,
+     "object_tilt_degrees": 0.0,
+     "base_travel": 0.2878529034514191,
+     "neighbor_displacement": null,
+     "settling_displacement": 3.65408681830548e-05
+    },
+    "scene": {
+     "__json_type__": "pick_up_survey_trials.TrialScene",
+     "surface": {
+      "__json_type__": "pick_up_survey_trials.Rectangle",
+      "min_x": 0.699999988079071,
+      "max_x": 1.2999999523162842,
+      "min_y": -0.5,
+      "max_y": 0.5
+     },
+     "object_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": [
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8324999880045653,
+        "y": -0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8674999881535769,
+        "y": -0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8674999881535769,
+        "y": 0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8324999880045653,
+        "y": 0.013000000268220901
+       }
+      ]
+     },
+     "neighbor_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": []
+     },
+     "base_start": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.39999998807907106,
+      "y": 5.5109105961630896e-17,
+      "yaw": -2.4492935982947064e-16
+     },
+     "base_end": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.1361356046384658,
+      "y": -0.11504295361699142,
+      "yaw": 0.0920334645137028
+     },
+     "base_radius": 0.21784280240535736,
+     "grasp_point": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 0.8499999880790711,
+      "y": 0.0
+     },
+     "approach_direction": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 1.0,
+      "y": 0.0
+     }
+    },
+    "duration": 25.59910526299973
+   },
+   {
+    "__json_type__": "pick_up_survey_trials.TrialResult",
+    "trial": {
+     "__json_type__": "pick_up_survey_trials.PickUpTrial",
+     "index": 1,
+     "object_name": "DISHWASHER_TAB",
+     "object_scale": 1.0,
+     "standing_pose": {
+      "__json_type__": "pick_up_survey_trials.StandingPose",
+      "distance": 0.55,
+      "bearing_degrees": 0.0,
+      "heading_offset_degrees": 0.0
+     },
+     "grasp_height_fraction": 0.5,
+     "object_yaw_degrees": 0.0,
+     "surface_height": null,
+     "neighbor_name": null,
+     "neighbor_gap": 0.0
+    },
+    "verdict": {
+     "__json_type__": "pick_up_survey_trials.TrialVerdict",
+     "name": "STALLED"
+    },
+    "failed_step": "PickUpAction \u203a GraspingAction \u203a ReachAction",
+    "failure_details": {
+     "__collection_type__": "builtins.list",
+     "__items__": [
+      "CartesianPose/position"
+     ]
+    },
+    "message": "CartesianPose/position#9 stopped approaching a goal for 0:00:05.",
+    "measurements": {
+     "__json_type__": "pick_up_survey_trials.TrialMeasurements",
+     "lift_height": -3.653764724731445e-05,
+     "grasp_offset": 0.12211430966489958,
+     "object_tilt_degrees": 0.0,
+     "base_travel": 0.20741163072573646,
+     "neighbor_displacement": null,
+     "settling_displacement": 3.6540868146306416e-05
+    },
+    "scene": {
+     "__json_type__": "pick_up_survey_trials.TrialScene",
+     "surface": {
+      "__json_type__": "pick_up_survey_trials.Rectangle",
+      "min_x": 0.699999988079071,
+      "max_x": 1.2999999523162842,
+      "min_y": -0.5,
+      "max_y": 0.5
+     },
+     "object_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": [
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8324999880045653,
+        "y": -0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8674999881535769,
+        "y": -0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8674999881535769,
+        "y": 0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8324999880045653,
+        "y": 0.013000000268220901
+       }
+      ]
+     },
+     "neighbor_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": []
+     },
+     "base_start": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.299999988079071,
+      "y": 6.735557395310444e-17,
+      "yaw": -2.4492935982947064e-16
+     },
+     "base_end": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.11255994736527368,
+      "y": -0.0888021153887634,
+      "yaw": 0.022926449974916434
+     },
+     "base_radius": 0.21784280240535736,
+     "grasp_point": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 0.8499999880790711,
+      "y": 0.0
+     },
+     "approach_direction": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 1.0,
+      "y": 0.0
+     }
+    },
+    "duration": 25.150968718999138
+   },
+   {
+    "__json_type__": "pick_up_survey_trials.TrialResult",
+    "trial": {
+     "__json_type__": "pick_up_survey_trials.PickUpTrial",
+     "index": 2,
+     "object_name": "DISHWASHER_TAB",
+     "object_scale": 1.0,
+     "standing_pose": {
+      "__json_type__": "pick_up_survey_trials.StandingPose",
+      "distance": 0.65,
+      "bearing_degrees": 0.0,
+      "heading_offset_degrees": 0.0
+     },
+     "grasp_height_fraction": 0.5,
+     "object_yaw_degrees": 0.0,
+     "surface_height": null,
+     "neighbor_name": null,
+     "neighbor_gap": 0.0
+    },
+    "verdict": {
+     "__json_type__": "pick_up_survey_trials.TrialVerdict",
+     "name": "STALLED"
+    },
+    "failed_step": "PickUpAction \u203a GraspingAction \u203a ReachAction",
+    "failure_details": {
+     "__collection_type__": "builtins.list",
+     "__items__": [
+      "CartesianPose/position"
+     ]
+    },
+    "message": "CartesianPose/position#9 stopped approaching a goal for 0:00:05.",
+    "measurements": {
+     "__json_type__": "pick_up_survey_trials.TrialMeasurements",
+     "lift_height": -3.653764724731445e-05,
+     "grasp_offset": 0.12211064553437372,
+     "object_tilt_degrees": 0.0,
+     "base_travel": 0.12885735123833747,
+     "neighbor_displacement": null,
+     "settling_displacement": 3.654086820104041e-05
+    },
+    "scene": {
+     "__json_type__": "pick_up_survey_trials.TrialScene",
+     "surface": {
+      "__json_type__": "pick_up_survey_trials.Rectangle",
+      "min_x": 0.699999988079071,
+      "max_x": 1.2999999523162842,
+      "min_y": -0.5,
+      "max_y": 0.5
+     },
+     "object_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": [
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8324999880045653,
+        "y": -0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8674999881535769,
+        "y": -0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8674999881535769,
+        "y": 0.013000000268220901
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.8324999880045653,
+        "y": 0.013000000268220901
+       }
+      ]
+     },
+     "neighbor_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": []
+     },
+     "base_start": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.19999998807907104,
+      "y": 7.960204194457797e-17,
+      "yaw": -2.4492935982947064e-16
+     },
+     "base_end": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.1010050009969785,
+      "y": -0.08248763241102623,
+      "yaw": 0.0075179556089534395
+     },
+     "base_radius": 0.21784280240535736,
+     "grasp_point": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 0.8499999880790711,
+      "y": 0.0
+     },
+     "approach_direction": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 1.0,
+      "y": 0.0
+     }
+    },
+    "duration": 24.682791366998572
+   },
+   {
+    "__json_type__": "pick_up_survey_trials.TrialResult",
+    "trial": {
+     "__json_type__": "pick_up_survey_trials.PickUpTrial",
+     "index": 3,
+     "object_name": "BREAKFAST_CEREAL",
+     "object_scale": 1.0,
+     "standing_pose": {
+      "__json_type__": "pick_up_survey_trials.StandingPose",
+      "distance": 0.45,
+      "bearing_degrees": 0.0,
+      "heading_offset_degrees": 0.0
+     },
+     "grasp_height_fraction": 0.5,
+     "object_yaw_degrees": 0.0,
+     "surface_height": null,
+     "neighbor_name": null,
+     "neighbor_gap": 0.0
+    },
+    "verdict": {
+     "__json_type__": "pick_up_survey_trials.TrialVerdict",
+     "name": "LIFTED"
+    },
+    "failed_step": "",
+    "failure_details": {
+     "__collection_type__": "builtins.list",
+     "__items__": []
+    },
+    "message": "",
+    "measurements": {
+     "__json_type__": "pick_up_survey_trials.TrialMeasurements",
+     "lift_height": 0.13296997547149658,
+     "grasp_offset": 0.007964688181954654,
+     "object_tilt_degrees": 16.698344960315627,
+     "base_travel": 0.20398634570989788,
+     "neighbor_displacement": null,
+     "settling_displacement": 0.0019103127367177002
+    },
+    "scene": {
+     "__json_type__": "pick_up_survey_trials.TrialScene",
+     "surface": {
+      "__json_type__": "pick_up_survey_trials.Rectangle",
+      "min_x": 0.699999988079071,
+      "max_x": 1.2999999523162842,
+      "min_y": -0.5,
+      "max_y": 0.5
+     },
+     "object_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": [
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.775006802380085,
+        "y": -0.030079111456871033
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.9225050523877144,
+        "y": -0.030079111456871033
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.9225050523877144,
+        "y": 0.028044480830430984
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.775006802380085,
+        "y": 0.028044480830430984
+       }
+      ]
+     },
+     "neighbor_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": []
+     },
+     "base_start": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.39999998807907106,
+      "y": 5.5109105961630896e-17,
+      "yaw": -2.4492935982947064e-16
+     },
+     "base_end": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.21793337536549687,
+      "y": -0.09199009604888643,
+      "yaw": -0.08622746376453576
+     },
+     "base_radius": 0.21784280240535736,
+     "grasp_point": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 0.8499999880790711,
+      "y": 0.0
+     },
+     "approach_direction": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 1.0,
+      "y": 0.0
+     }
+    },
+    "duration": 29.246315034000872
+   },
+   {
+    "__json_type__": "pick_up_survey_trials.TrialResult",
+    "trial": {
+     "__json_type__": "pick_up_survey_trials.PickUpTrial",
+     "index": 4,
+     "object_name": "BREAKFAST_CEREAL",
+     "object_scale": 1.0,
+     "standing_pose": {
+      "__json_type__": "pick_up_survey_trials.StandingPose",
+      "distance": 0.55,
+      "bearing_degrees": 0.0,
+      "heading_offset_degrees": 0.0
+     },
+     "grasp_height_fraction": 0.5,
+     "object_yaw_degrees": 0.0,
+     "surface_height": null,
+     "neighbor_name": null,
+     "neighbor_gap": 0.0
+    },
+    "verdict": {
+     "__json_type__": "pick_up_survey_trials.TrialVerdict",
+     "name": "LIFTED"
+    },
+    "failed_step": "",
+    "failure_details": {
+     "__collection_type__": "builtins.list",
+     "__items__": []
+    },
+    "message": "",
+    "measurements": {
+     "__json_type__": "pick_up_survey_trials.TrialMeasurements",
+     "lift_height": 0.12960785627365112,
+     "grasp_offset": 0.008544826258841745,
+     "object_tilt_degrees": 16.281866312109095,
+     "base_travel": 0.25012852299690086,
+     "neighbor_displacement": null,
+     "settling_displacement": 0.0019103127367176953
+    },
+    "scene": {
+     "__json_type__": "pick_up_survey_trials.TrialScene",
+     "surface": {
+      "__json_type__": "pick_up_survey_trials.Rectangle",
+      "min_x": 0.699999988079071,
+      "max_x": 1.2999999523162842,
+      "min_y": -0.5,
+      "max_y": 0.5
+     },
+     "object_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": [
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.775006802380085,
+        "y": -0.030079111456871033
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.9225050523877144,
+        "y": -0.030079111456871033
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.9225050523877144,
+        "y": 0.028044480830430984
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.775006802380085,
+        "y": 0.028044480830430984
+       }
+      ]
+     },
+     "neighbor_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": []
+     },
+     "base_start": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.299999988079071,
+      "y": 6.735557395310444e-17,
+      "yaw": -2.4492935982947064e-16
+     },
+     "base_end": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.22654321229001503,
+      "y": -0.23909910101731352,
+      "yaw": 0.12604466962445204
+     },
+     "base_radius": 0.21784280240535736,
+     "grasp_point": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 0.8499999880790711,
+      "y": 0.0
+     },
+     "approach_direction": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 1.0,
+      "y": 0.0
+     }
+    },
+    "duration": 80.88463180500003
+   },
+   {
+    "__json_type__": "pick_up_survey_trials.TrialResult",
+    "trial": {
+     "__json_type__": "pick_up_survey_trials.PickUpTrial",
+     "index": 5,
+     "object_name": "BREAKFAST_CEREAL",
+     "object_scale": 1.0,
+     "standing_pose": {
+      "__json_type__": "pick_up_survey_trials.StandingPose",
+      "distance": 0.65,
+      "bearing_degrees": 0.0,
+      "heading_offset_degrees": 0.0
+     },
+     "grasp_height_fraction": 0.5,
+     "object_yaw_degrees": 0.0,
+     "surface_height": null,
+     "neighbor_name": null,
+     "neighbor_gap": 0.0
+    },
+    "verdict": {
+     "__json_type__": "pick_up_survey_trials.TrialVerdict",
+     "name": "LIFTED"
+    },
+    "failed_step": "",
+    "failure_details": {
+     "__collection_type__": "builtins.list",
+     "__items__": []
+    },
+    "message": "",
+    "measurements": {
+     "__json_type__": "pick_up_survey_trials.TrialMeasurements",
+     "lift_height": 0.12926572561264038,
+     "grasp_offset": 0.00870042073098363,
+     "object_tilt_degrees": 16.289473114158547,
+     "base_travel": 0.11600490383589639,
+     "neighbor_displacement": null,
+     "settling_displacement": 0.0019103127367177002
+    },
+    "scene": {
+     "__json_type__": "pick_up_survey_trials.TrialScene",
+     "surface": {
+      "__json_type__": "pick_up_survey_trials.Rectangle",
+      "min_x": 0.699999988079071,
+      "max_x": 1.2999999523162842,
+      "min_y": -0.5,
+      "max_y": 0.5
+     },
+     "object_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": [
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.775006802380085,
+        "y": -0.030079111456871033
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.9225050523877144,
+        "y": -0.030079111456871033
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.9225050523877144,
+        "y": 0.028044480830430984
+       },
+       {
+        "__json_type__": "pick_up_survey_trials.PlanarPoint",
+        "x": 0.775006802380085,
+        "y": 0.028044480830430984
+       }
+      ]
+     },
+     "neighbor_outline": {
+      "__collection_type__": "builtins.list",
+      "__items__": []
+     },
+     "base_start": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.19999998807907104,
+      "y": 7.960204194457797e-17,
+      "yaw": -2.4492935982947064e-16
+     },
+     "base_end": {
+      "__json_type__": "pick_up_survey_trials.PlanarPose",
+      "x": 0.21270107137984073,
+      "y": -0.11530750277827743,
+      "yaw": -0.06012263223091489
+     },
+     "base_radius": 0.21784280240535736,
+     "grasp_point": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 0.8499999880790711,
+      "y": 0.0
+     },
+     "approach_direction": {
+      "__json_type__": "pick_up_survey_trials.PlanarPoint",
+      "x": 1.0,
+      "y": 0.0
+     }
+    },
+    "duration": 62.6607300680007
+   }
+  ]
+ }
+}

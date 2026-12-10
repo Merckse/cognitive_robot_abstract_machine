@@ -161,6 +161,11 @@ class MilkTransportDemonstration(RobotDemonstration):
     fingers hold it.
     """
 
+    physics_step_size: float = 1e-3
+    """
+    The simulated time one step of the physics advances, in seconds.
+    """
+
     def scene_specification(self) -> WorldSpecification:
         return WorldSpecification(objects=[self.floor, self.counter, self.table])
 
@@ -230,6 +235,7 @@ class MilkTransportDemonstration(RobotDemonstration):
         return MujocoSim(
             world=world,
             headless=self.headless,
+            step_size=self.physics_step_size,
             cone=self.friction_cone,
             impratio=self.impedance_ratio,
             noslip_iterations=self.no_slip_iterations,

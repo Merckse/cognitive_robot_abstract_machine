@@ -210,3 +210,36 @@ def test_coffee_table_stands_at_its_measured_centre(
             localization_map_kitchen.measurements.coffee_table_center_y,
         ],
     )
+
+
+# %% dining table
+
+
+def test_dining_table_surface_lies_at_its_measured_height(
+    localization_map_kitchen: LocalizationMapKitchenEnvironment,
+    localization_map_kitchen_world: World,
+) -> None:
+    """
+    The top face of the dining table plate lies at its measured height.
+    """
+    bounds = collision_world_bounds(localization_map_kitchen_world, "dining_table")
+
+    assert np.isclose(
+        bounds[1, 2],
+        localization_map_kitchen.measurements.dining_table_surface_height,
+    )
+
+
+@pytest.mark.parametrize("leg_index", range(4))
+def test_dining_table_leg_reaches_from_floor_to_plate(
+    localization_map_kitchen_world: World, leg_index: int
+) -> None:
+    """
+    A leg stands on the floor and ends at the underside of the plate.
+    """
+    plate = collision_world_bounds(localization_map_kitchen_world, "dining_table")
+    leg = collision_world_bounds(
+        localization_map_kitchen_world, f"dining_table_leg_{leg_index}"
+    )
+
+    assert np.allclose(leg[:, 2], [0.0, plate[0, 2]])

@@ -42,6 +42,7 @@ class LocalizationMapKitchenEnvironment(KitchenEnvironment):
             island_center_y=0.209,
             sofa_center_x=3.78,
             sofa_center_y=0.977,
+            dining_table_surface_height=0.736,
             coffee_table_center_x=4.49,
             coffee_table_center_y=2.225,
             kitchen_floor_start_y=-2.68,

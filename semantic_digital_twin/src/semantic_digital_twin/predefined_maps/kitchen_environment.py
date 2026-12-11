@@ -818,6 +818,10 @@ class KitchenMeasurements:
     """
     Fitted sofa orientation about the root vertical axis in radians.
     """
+    dining_table_surface_height: float = 0.78
+    """
+    Height of the top face of the dining table plate in metres.
+    """
     coffee_table_center_x: float = 4.22
     """
     Coffee table centre along root X in metres.
@@ -2426,11 +2430,13 @@ class KitchenEnvironment(WorldSource):
             (
                 dining_table_length,
                 dining_table_width,
-                dining_table_height,
                 dining_table_plate_thickness,
-            ) = (0.73, 1.18, 0.76, 0.04)
+            ) = (0.73, 1.18, 0.04)
+            dining_table_surface_height = self.measurements.dining_table_surface_height
             dining_table_pose = HomogeneousTransformationMatrix.from_xyz_rpy(
-                x=2.59975, y=5.705, z=dining_table_height
+                x=2.59975,
+                y=5.705,
+                z=dining_table_surface_height - dining_table_plate_thickness / 2,
             )
             dining_table = DiningTable.create_with_new_body_in_world(
                 world=world,
@@ -2446,7 +2452,7 @@ class KitchenEnvironment(WorldSource):
                 shape.color = Color.BEIGE()
 
             leg_scale = Scale(
-                0.06, 0.06, dining_table_height - dining_table_plate_thickness
+                0.06, 0.06, dining_table_surface_height - dining_table_plate_thickness
             )
             x_offset, y_offset, z_position = (
                 (dining_table_length / 2) - 0.03,

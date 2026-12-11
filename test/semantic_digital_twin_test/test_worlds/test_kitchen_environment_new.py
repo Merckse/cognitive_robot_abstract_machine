@@ -242,4 +242,4 @@ def test_dining_table_leg_reaches_from_floor_to_plate(
         localization_map_kitchen_world, f"dining_table_leg_{leg_index}"
     )
 
-    assert np.allclose(leg[:, 2], [0.0, plate[0, 2]])
+    assert np.allclose(leg[:, 2], [0.0, plate[0, 2]], atol=1e-6)

@@ -67,7 +67,9 @@ from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
 )
 from semantic_digital_twin.datastructures.definitions import TorsoState
-from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnvironment
+from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
+    LocalizationMapKitchenEnvironment,
+)
 from semantic_digital_twin.robots.hsrb import HSRB
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
@@ -176,8 +178,7 @@ class SceneBody(StrEnum):
 
     CUPBOARD = "cupboard"
     """
-    The cupboard with shelf layers behind two doors, in the office beside the dining
-    table.
+    The open cupboard with shelf layers, in the office beside the dining table.
     """
 
     CUPBOARD_SHELF_LAYER = "cupboard_shelf"
@@ -1451,10 +1452,10 @@ class ShelvingDemonstration(RobotDemonstration):
 
     shelf_layer_views: list[ShelfLayerView] = field(
         default_factory=lambda: [
-            ShelfLayerView(height=0.10, torso_state=TorsoState.LOW),
-            ShelfLayerView(height=0.54, torso_state=TorsoState.LOW),
-            ShelfLayerView(height=1.06, torso_state=TorsoState.MID),
-            ShelfLayerView(height=1.47, torso_state=TorsoState.HIGH),
+            ShelfLayerView(height=0.098, torso_state=TorsoState.LOW),
+            ShelfLayerView(height=0.541, torso_state=TorsoState.LOW),
+            ShelfLayerView(height=1.053, torso_state=TorsoState.MID),
+            ShelfLayerView(height=1.487, torso_state=TorsoState.HIGH),
         ]
     )
     """
@@ -1586,7 +1587,7 @@ class ShelvingDemonstration(RobotDemonstration):
     # %% the scene
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=KitchenEnvironment())
+        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
 
     def robot_specification(self) -> RobotSpecification:
         return RobotSpecification(

@@ -44,7 +44,9 @@ from semantic_digital_twin.datastructures.definitions import (
     TorsoState,
 )
 from semantic_digital_twin.datastructures.joint_state import JointState
-from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnvironment
+from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
+    LocalizationMapKitchenEnvironment,
+)
 from semantic_digital_twin.robots.hsrb import HSRB, HSRBJoint
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Floor
 from semantic_digital_twin.specifications.robots import RobotSpecification
@@ -66,11 +68,11 @@ from semantic_digital_twin.world_description.connections import (
 class RealRobotBodyCheckDemonstration(RobotDemonstration):
     """
     The HSR looks straight ahead, turns on the spot to localize, drives
-    :attr:`driving_distance` forward, looks
-    :attr:`look_angle` to the left and to the right, raises its torso and moves each arm
-    joint by :attr:`arm_joint_offset` and back, lowers its torso, opens and closes its
-    gripper, says :attr:`test_sentence`, and goes back to its start configuration: arm
-    parked, torso low and head looking straight ahead.
+    :attr:`driving_distance` forward, looks :attr:`look_angle` to the left and to the
+    right, raises its torso and moves each arm joint by :attr:`arm_joint_offset` and
+    back, lowers its torso, opens and closes its gripper, says :attr:`test_sentence`,
+    and goes back to its start configuration: arm parked, torso low and head looking
+    straight ahead.
     """
 
     used_robot: type[AbstractRobot] = HSRB
@@ -133,7 +135,7 @@ class RealRobotBodyCheckDemonstration(RobotDemonstration):
     """
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=KitchenEnvironment())
+        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
 
     def robot_specification(self) -> RobotSpecification:
         return RobotSpecification(
@@ -167,9 +169,7 @@ class RealRobotBodyCheckDemonstration(RobotDemonstration):
                     ),
                     *[
                         LookAtAction(
-                            look_target=self.compute_look_target(
-                                robot=robot, yaw=yaw
-                            )
+                            look_target=self.compute_look_target(robot=robot, yaw=yaw)
                         )
                         for yaw in (self.look_angle, -self.look_angle, 0.0)
                     ],
@@ -234,9 +234,7 @@ class RealRobotBodyCheckDemonstration(RobotDemonstration):
             when the drive starts, facing the same way, relative to the base.
         """
         return Pose2D.from_pose(
-            Pose.from_xyz_rpy(
-                x=self.driving_distance, reference_frame=robot.root
-            )
+            Pose.from_xyz_rpy(x=self.driving_distance, reference_frame=robot.root)
         )
 
     def compute_look_target(self, *, robot: AbstractRobot, yaw: float) -> Pose:

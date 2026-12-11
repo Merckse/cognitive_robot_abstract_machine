@@ -64,18 +64,21 @@ def test_cupboard_has_no_doors(localization_map_kitchen_world: World) -> None:
 
 
 def test_cupboard_keeps_its_shelf_layers(
+    localization_map_kitchen: LocalizationMapKitchenEnvironment,
     localization_map_kitchen_world: World,
 ) -> None:
     """
-    Removing the doors keeps both shelf layers inside the cupboard.
+    Removing the doors keeps all measured shelf layers inside the cupboard.
     """
     cupboard = localization_map_kitchen_world.get_semantic_annotation_by_name(
         "cupboard"
     )
 
     assert {shelf.name.name for shelf in cupboard.get_objects_of_type(ShelfLayer)} == {
-        "cupboard_shelf_0",
-        "cupboard_shelf_1",
+        f"cupboard_shelf_{index}"
+        for index in range(
+            len(localization_map_kitchen.measurements.cupboard_shelf_center_heights)
+        )
     }
 
 
@@ -90,6 +93,20 @@ def test_original_kitchen_cupboard_keeps_its_doors() -> None:
         "cupboard_door_left",
         "cupboard_door_right",
     }
+
+
+def test_cupboard_plinth_is_solid_up_to_its_height(
+    localization_map_kitchen: LocalizationMapKitchenEnvironment,
+    localization_map_kitchen_world: World,
+) -> None:
+    """
+    No gap is left under the lowest shelf layer.
+    """
+    bounds = collision_world_bounds(localization_map_kitchen_world, "cupboard_plinth")
+
+    assert np.allclose(
+        bounds[:, 2], [0.0, localization_map_kitchen.cupboard_plinth_height]
+    )
 
 
 # %% placements
@@ -126,6 +143,41 @@ def test_kitchen_run_backs_onto_its_wall(
     for body_name in ("refrigerator", "counter_top"):
         bounds = collision_world_bounds(localization_map_kitchen_world, body_name)
         assert np.isclose(bounds[0, 1], wall_interior_y)
+
+
+def test_window_sill_starts_at_its_measured_edge(
+    localization_map_kitchen: LocalizationMapKitchenEnvironment,
+    localization_map_kitchen_world: World,
+) -> None:
+    """
+    The sill edge facing the room lies at its measured position.
+    """
+    bounds = collision_world_bounds(
+        localization_map_kitchen_world, "north_window_2_sill"
+    )
+
+    assert np.isclose(
+        bounds[0, 0],
+        localization_map_kitchen.measurements.window_wall.sill_front_x,
+    )
+
+
+@pytest.mark.parametrize(
+    "floor_name", ["kitchen_floor", "living_room_floor", "bathroom_floor"]
+)
+def test_floor_reaches_the_window_wall(
+    localization_map_kitchen: LocalizationMapKitchenEnvironment,
+    localization_map_kitchen_world: World,
+    floor_name: str,
+) -> None:
+    """
+    No strip is left between a floor and the window wall.
+    """
+    bounds = collision_world_bounds(localization_map_kitchen_world, floor_name)
+
+    assert np.isclose(
+        bounds[1, 0], localization_map_kitchen.measurements.window_wall.interior_x
+    )
 
 
 def test_refrigerator_starts_at_its_measured_side(

@@ -5,7 +5,7 @@ The kitchen environment: a kitchen and its neighbouring rooms, built from measur
 from __future__ import annotations
 
 # %% Imports
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from enum import StrEnum
 from typing_extensions import cast
@@ -379,6 +379,32 @@ class KitchenWindowWall:
     """
     Persistent directory for generated collision and visual meshes.
     """
+
+    def move_away_from_room(self, *, distance: float) -> KitchenWindowWall:
+        """
+        :param distance: How far the wall moves towards root +X, in metres.
+        :return: A copy of this wall with all its faces moved by ``distance``.
+        """
+        channel_front = self.cable_channel.front
+        return replace(
+            self,
+            interior_x=self.interior_x + distance,
+            panel_front_x=self.panel_front_x + distance,
+            sill_front_x=self.sill_front_x + distance,
+            cable_channel=replace(
+                self.cable_channel,
+                front=replace(
+                    channel_front,
+                    coordinate_at_reference=channel_front.coordinate_at_reference
+                    + distance,
+                ),
+            ),
+            lower_strip_front=replace(
+                self.lower_strip_front,
+                coordinate_at_reference=self.lower_strip_front.coordinate_at_reference
+                + distance,
+            ),
+        )
 
     def create_in_world(self, world: World) -> Wall:
         """
@@ -807,6 +833,22 @@ class KitchenMeasurements:
     cupboard_center_y: float = 4.72
     """
     Cupboard carcass centre along root Y in metres.
+    """
+    cupboard_shelf_center_heights: tuple[float, ...] = (0.51, 1.51)
+    """
+    Heights of the cupboard's shelf layer centres above the floor, from the bottom up.
+    """
+    kitchen_floor_start_y: float = -2.51
+    """
+    Root Y coordinate of the kitchen floor edge behind the kitchen run in metres.
+    """
+    floor_window_side_x: float = 4.924
+    """
+    Root X coordinate where the kitchen and living room floors end by the window wall.
+    """
+    bathroom_floor_window_side_x: float = 4.915
+    """
+    Root X coordinate where the bathroom floor ends by the window wall.
     """
     window_wall: KitchenWindowWall = field(default_factory=KitchenWindowWall)
     """
@@ -2526,14 +2568,14 @@ class KitchenEnvironment(WorldSource):
 
     def _build_cupboard(self, *, world: World) -> None:
         """
-        Add the cupboard with its two shelf layers and its pair of hinged doors.
+        Add the cupboard with its shelf layers and its pair of hinged doors.
         """
         cupboard = self._build_open_cupboard(world=world)
         self._add_cupboard_doors(world=world, cupboard=cupboard)
 
     def _build_open_cupboard(self, *, world: World) -> Cupboard:
         """
-        Add the cupboard carcass and its two shelf layers, open towards root -X.
+        Add the cupboard carcass and its shelf layers, open towards root -X.
 
         :return: The cupboard.
         """
@@ -2545,12 +2587,14 @@ class KitchenEnvironment(WorldSource):
         ).spawn(world, parent_T_self=self._cupboard_pose)
 
         shelf_scale = Scale(0.40, 0.76, 0.02)
-        for i, z in enumerate([-0.5, 0.5]):
+        for i, height in enumerate(self.measurements.cupboard_shelf_center_heights):
             shelf = ShelfLayer.create_with_new_body_in_world(
                 world=world,
                 name=f"cupboard_shelf_{i}",
                 world_root_T_self=self._cupboard_pose
-                @ HomogeneousTransformationMatrix.from_xyz_rpy(z=z),
+                @ HomogeneousTransformationMatrix.from_xyz_rpy(
+                    z=height - self._cupboard_scale.z / 2
+                ),
                 scale=shelf_scale,
             )
             for shape in shelf.root.visual.shapes:
@@ -2639,20 +2683,26 @@ class KitchenEnvironment(WorldSource):
         Annotates the floor area of every room.
         """
         room_annotations = []
+        room_start_x, bathroom_start_x, kitchen_end_y = -0.29, 2.21, 0.824
+        room_width = self.measurements.floor_window_side_x - room_start_x
+        bathroom_width = (
+            self.measurements.bathroom_floor_window_side_x - bathroom_start_x
+        )
+        kitchen_length = kitchen_end_y - self.measurements.kitchen_floor_start_y
 
         with world.modify_world():
             kitchen_floor_polytope = [
                 Point3(0, 0, 0),
-                Point3(0, 3.334, 0),
-                Point3(5.214, 3.334, 0),
-                Point3(5.214, 0, 0),
+                Point3(0, kitchen_length, 0),
+                Point3(room_width, kitchen_length, 0),
+                Point3(room_width, 0, 0),
             ]
 
             living_room_floor_polytope = [
                 Point3(0, 0, 0),
                 Point3(0, 2.801, 0),
-                Point3(5.214, 2.801, 0),
-                Point3(5.214, 0, 0),
+                Point3(room_width, 2.801, 0),
+                Point3(room_width, 0, 0),
             ]
 
             bed_room_floor_polytope = [
@@ -2665,8 +2715,8 @@ class KitchenEnvironment(WorldSource):
             office_floor_polytope = [
                 Point3(0, 0, 0),
                 Point3(0, 2.67, 0),
-                Point3(2.705, 2.67, 0),
-                Point3(2.705, 0, 0),
+                Point3(bathroom_width, 2.67, 0),
+                Point3(bathroom_width, 0, 0),
             ]
 
             kitchen_floor = Floor.create_with_new_body_from_polytope_in_world(
@@ -2674,7 +2724,8 @@ class KitchenEnvironment(WorldSource):
                 world=world,
                 floor_polytope=kitchen_floor_polytope,
                 world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-                    x=2.317, y=-0.843
+                    x=room_start_x + room_width / 2,
+                    y=kitchen_end_y - kitchen_length / 2,
                 ),
             )
             kitchen = Kitchen(floor=kitchen_floor, name=PrefixedName("kitchen"))
@@ -2685,7 +2736,7 @@ class KitchenEnvironment(WorldSource):
                 world=world,
                 floor_polytope=living_room_floor_polytope,
                 world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-                    x=2.317, y=2.2245
+                    x=room_start_x + room_width / 2, y=2.2245
                 ),
             )
             living_room = LivingRoom(
@@ -2709,7 +2760,7 @@ class KitchenEnvironment(WorldSource):
                 world=world,
                 floor_polytope=office_floor_polytope,
                 world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-                    x=3.5625, y=4.96
+                    x=bathroom_start_x + bathroom_width / 2, y=4.96
                 ),
             )
             bathroom = Bathroom(floor=bathroom_floor, name=PrefixedName("bathroom"))

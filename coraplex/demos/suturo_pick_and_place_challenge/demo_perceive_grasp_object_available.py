@@ -39,9 +39,7 @@ from enum import StrEnum  # noqa: E402
 from coraplex.robot_plans.actions.core.navigation import NavigateAction  # noqa: E402
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction  # noqa: E402
 from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkArmsAction  # noqa: E402
-from giskardpy.motion_statechart.tasks.cartesian_tasks import HoldPose  # noqa: E402
 from semantic_digital_twin.datastructures.definitions import TorsoState  # noqa: E402
-from semantic_digital_twin.world_description.kinematic_chain import KinematicChain  # noqa: E402
 
 from demo_perceive_poses import PosePerceivingDemonstration  # noqa: E402
 from demo_pick_and_place_m1 import (  # noqa: E402
@@ -102,9 +100,7 @@ class AllowCollisionWithPickedObject(AllowCollisionRule):
 @dataclass(eq=False, repr=False, kw_only=True)
 class BaseHoldingPickUpAction(PickUpAction):
     """
-    A :class:`PickUpAction` that lets the robot touch the object it picks up, and whose
-    lift holds the base where it stands, also for a robot that moves its whole body, so
-    the object rises straight up.
+    A :class:`PickUpAction` that lets the robot touch the object it picks up.
     """
 
     def create_temporary_collision_rules(self) -> list[CollisionRule]:
@@ -112,18 +108,6 @@ class BaseHoldingPickUpAction(PickUpAction):
             *super().create_temporary_collision_rules(),
             AllowCollisionWithPickedObject(graspable=self.grasp_candidate.graspable),
         ]
-
-    def create_steps(self) -> list[StatechartNode]:
-        *grasping_steps, lift = super().create_steps()
-        lift.add_node(
-            node=HoldPose(
-                name="hold base while lifting",
-                kinematic_chain=KinematicChain(
-                    root=self.world.root, tip=self.robot.root
-                ),
-            )
-        )
-        return [*grasping_steps, lift]
 
 
 # %% the demonstration

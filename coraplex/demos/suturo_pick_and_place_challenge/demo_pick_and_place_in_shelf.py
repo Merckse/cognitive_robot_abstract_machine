@@ -6,7 +6,7 @@ bottom.
 Run it from this folder, on the real HSR with Giskard and RoboKudo running and Giskard
 started with this folder and the robokudo filter on its ``PYTHONPATH``::
 
-    python demo_pick_and_place_in_shelf_better.py
+    python demo_pick_and_place_in_shelf.py
 """
 
 from __future__ import annotations
@@ -248,6 +248,6 @@ def main(
 
 if __name__ == "__main__":
     # Giskard rebuilds the plan from class paths and cannot import "__main__".
-    import demo_pick_and_place_in_shelf_better
+    import demo_pick_and_place_in_shelf
 
-    demo_pick_and_place_in_shelf_better.main()
+    demo_pick_and_place_in_shelf.main()

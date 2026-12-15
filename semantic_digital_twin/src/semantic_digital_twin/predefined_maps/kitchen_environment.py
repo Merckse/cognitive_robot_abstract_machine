@@ -311,11 +311,11 @@ class KitchenWindowWall:
     The lab's window wall with recessed bays and projecting lower features.
     """
 
-    interior_x: float = 4.986
+    interior_x: float = 5.071
     """
     Observed main room-facing wall plane in metres.
     """
-    start_y: float = -2.510
+    start_y: float = -2.71
     """
     Existing wall endpoint beside the kitchen run in metres.
     """
@@ -327,7 +327,7 @@ class KitchenWindowWall:
     """
     Retained nominal wall height in metres.
     """
-    panel_front_x: float = 5.129
+    panel_front_x: float = 5.214
     """
     Observed window-assembly depth used for closed collision panels in metres.
     """
@@ -339,7 +339,7 @@ class KitchenWindowWall:
     """
     Nominal closed window-panel thickness in metres.
     """
-    sill_front_x: float = 4.945
+    sill_front_x: float = 5.030
     """
     Observed roomward sill edge in metres.
     """
@@ -359,7 +359,7 @@ class KitchenWindowWall:
     """
     cable_channel: WallStrip = field(
         default_factory=lambda: WallStrip(
-            front=WallProfile(4.92004270, -0.004738043),
+            front=WallProfile(5.00504270, -0.004738043),
             top=WallProfile(0.24908890, -0.002023020),
             bottom=WallProfile(0.08430169, -0.002697850),
         )
@@ -368,7 +368,7 @@ class KitchenWindowWall:
     Fitted channel faces extended along the wall.
     """
     lower_strip_front: WallProfile = field(
-        default_factory=lambda: WallProfile(4.94318739, -0.004332790)
+        default_factory=lambda: WallProfile(5.02818739, -0.004332790)
     )
     """
     Observed face of the exposed strip below the channel.
@@ -746,15 +746,15 @@ class KitchenMeasurements:
     Kitchen dimensions and placements in the registered model root frame.
     """
 
-    wall_interior_y: float = -2.480
+    wall_interior_y: float = -2.68
     """
     Observed interior plane behind the kitchen run in metres.
     """
-    refrigerator_wall_interior_x: float = 0.0315
+    refrigerator_wall_interior_x: float = 0.105
     """
     Observed interior plane beside the refrigerator in metres.
     """
-    refrigerator_return_interior_y: float = -1.4812
+    refrigerator_return_interior_y: float = -1.71
     """
     Observed kitchen-facing plane of the short wall return in metres.
     """
@@ -766,7 +766,7 @@ class KitchenMeasurements:
     """
     Nominal return endpoint toward the adjacent wall along root X in metres.
     """
-    refrigerator_left_x: float = 0.503
+    refrigerator_left_x: float = 0.545
     """
     Root X coordinate of the refrigerator side facing the refrigerator wall in metres.
     """
@@ -794,11 +794,11 @@ class KitchenMeasurements:
     """
     Right oven-side drawer mounting correction toward the room in metres.
     """
-    island_center_x: float = 3.52835439
+    island_center_x: float = 3.59
     """
     Measured island corpus centre along root X in metres.
     """
-    island_center_y: float = 0.46312429
+    island_center_y: float = 0.209
     """
     Measured island corpus centre along root Y in metres.
     """
@@ -806,11 +806,11 @@ class KitchenMeasurements:
     """
     Measured island orientation about the root vertical axis in radians.
     """
-    sofa_center_x: float = 3.70718969
+    sofa_center_x: float = 3.78
     """
     Fitted sofa centre along root X in metres.
     """
-    sofa_center_y: float = 1.23349163
+    sofa_center_y: float = 0.977
     """
     Fitted sofa centre along root Y under the island-clearance constraint in metres.
     """
@@ -818,39 +818,39 @@ class KitchenMeasurements:
     """
     Fitted sofa orientation about the root vertical axis in radians.
     """
-    dining_table_surface_height: float = 0.78
+    dining_table_surface_height: float = 0.736
     """
     Height of the top face of the dining table plate in metres.
     """
-    coffee_table_center_x: float = 4.22
+    coffee_table_center_x: float = 4.49
     """
     Coffee table centre along root X in metres.
     """
-    coffee_table_center_y: float = 2.621
+    coffee_table_center_y: float = 2.225
     """
     Coffee table centre along root Y in metres.
     """
-    cupboard_center_x: float = 4.55
+    cupboard_center_x: float = 4.773
     """
     Cupboard carcass centre along root X in metres; its open front faces root -X.
     """
-    cupboard_center_y: float = 4.72
+    cupboard_center_y: float = 4.71
     """
     Cupboard carcass centre along root Y in metres.
     """
-    cupboard_shelf_center_heights: tuple[float, ...] = (0.51, 1.51)
+    cupboard_shelf_center_heights: tuple[float, ...] = (0.088, 0.531, 1.043, 1.477)
     """
     Heights of the cupboard's shelf layer centres above the floor, from the bottom up.
     """
-    kitchen_floor_start_y: float = -2.51
+    kitchen_floor_start_y: float = -2.68
     """
     Root Y coordinate of the kitchen floor edge behind the kitchen run in metres.
     """
-    floor_window_side_x: float = 4.924
+    floor_window_side_x: float = 5.071
     """
     Root X coordinate where the kitchen and living room floors end by the window wall.
     """
-    bathroom_floor_window_side_x: float = 4.915
+    bathroom_floor_window_side_x: float = 5.071
     """
     Root X coordinate where the bathroom floor ends by the window wall.
     """
@@ -875,6 +875,16 @@ class KitchenEnvironment(WorldSource):
     measurements: KitchenMeasurements = field(default_factory=KitchenMeasurements)
     """
     Observed kitchen geometry with the existing flush-back construction constraint.
+    """
+
+    cupboard_has_doors: bool = False
+    """
+    Whether the cupboard gets its pair of hinged doors; without them its front is open.
+    """
+
+    cupboard_plinth_height: float = 0.078
+    """
+    Height of the solid plinth under the lowest cupboard shelf layer, in metres.
     """
 
     def create_world(self) -> World:
@@ -2574,10 +2584,36 @@ class KitchenEnvironment(WorldSource):
 
     def _build_cupboard(self, *, world: World) -> None:
         """
-        Add the cupboard with its shelf layers and its pair of hinged doors.
+        Add the cupboard with its shelf layers and its plinth, and its pair of hinged
+        doors if :attr:`cupboard_has_doors`.
         """
         cupboard = self._build_open_cupboard(world=world)
-        self._add_cupboard_doors(world=world, cupboard=cupboard)
+        self._add_cupboard_plinth(world=world, cupboard=cupboard)
+        if self.cupboard_has_doors:
+            self._add_cupboard_doors(world=world, cupboard=cupboard)
+
+    def _add_cupboard_plinth(self, *, world: World, cupboard: Cupboard) -> None:
+        """
+        Fill the space under the lowest shelf layer up to
+        :attr:`cupboard_plinth_height`.
+        """
+        scale = Scale(
+            self._cupboard_scale.x, self._cupboard_scale.y, self.cupboard_plinth_height
+        )
+        shapes = ShapeCollection([Box(scale=scale, color=Color.WHITE())])
+        plinth = Body(
+            name=PrefixedName("cupboard_plinth"), collision=shapes, visual=shapes
+        )
+        with world.modify_world():
+            world.add_connection(
+                FixedConnection(
+                    parent=cupboard.root,
+                    child=plinth,
+                    parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                        z=(self.cupboard_plinth_height - self._cupboard_scale.z) / 2
+                    ),
+                )
+            )
 
     def _build_open_cupboard(self, *, world: World) -> Cupboard:
         """

@@ -12,18 +12,36 @@ Perception looks at the world model in simulation and asks RoboKudo on the real 
 without it, the cereal is assumed to stand at its spot on the dining table.
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+# %% finding the modules of this folder and of the suturo challenge
+
+import sys
+from pathlib import Path
+
+# Started from anywhere or imported by Giskard, the demos import each other and the
+# shared modules of the suturo challenge, such as hsr_gripper, by their bare names.
+sys.path[:0] = [
+    folder
+    for folder in map(
+        str,
+        [
+            Path(__file__).resolve().parent,
+            Path(__file__).resolve().parents[1] / "suturo_pick_and_place_challenge",
+        ],
+    )
+    if folder not in sys.path
+]
 
 # %% imports
 
 import importlib
 import re
-import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
 
 import numpy as np
 from typing_extensions import TYPE_CHECKING

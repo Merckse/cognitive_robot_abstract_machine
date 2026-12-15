@@ -1,16 +1,36 @@
 """
-The pick-up of :mod:`demo_dishwasher_tab_raw` with an underspecified grasp: the plan
-states only that the tab is picked up by one of its grasps, and which one is chosen
+The pick-up of :mod:`demo_pick_dishwasher_tab_raw` with an underspecified grasp: the
+plan states only that the tab is picked up by one of its grasps, and which one is chosen
 while the plan runs.
 
 Run it from this folder, in MuJoCo, without physics or on the real HSR::
 
-    python demo_dishwasher_tab_underspecified.py --execution mujoco
-    python demo_dishwasher_tab_underspecified.py --execution kinematic
-    python demo_dishwasher_tab_underspecified.py --execution real --talking
+    python demo_pick_dishwasher_tab_underspecified.py --execution mujoco
+    python demo_pick_dishwasher_tab_underspecified.py --execution kinematic
+    python demo_pick_dishwasher_tab_underspecified.py --execution real --talking
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+# %% finding the modules of this folder and of the suturo challenge
+
+import sys
+from pathlib import Path
+
+# Started from anywhere or imported by Giskard, the demos import each other and the
+# shared modules of the suturo challenge, such as hsr_gripper, by their bare names.
+sys.path[:0] = [
+    folder
+    for folder in map(
+        str,
+        [
+            Path(__file__).resolve().parent,
+            Path(__file__).resolve().parents[1] / "suturo_pick_and_place_challenge",
+        ],
+    )
+    if folder not in sys.path
+]
 
 # %% imports
 
@@ -25,7 +45,7 @@ from krrood_spatial_math.spatial_types import Pose2D
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.world import World
 
-from demo_dishwasher_tab_raw import (
+from demo_pick_dishwasher_tab_raw import (
     DishwasherTabRawDemonstration,
     RawDemoBody,
     TabAnnouncement,
@@ -118,6 +138,8 @@ def main(
 
 if __name__ == "__main__":
     # Giskard rebuilds the plan from class paths and cannot import "__main__".
-    import demo_dishwasher_tab_underspecified
+    import demo_pick_dishwasher_tab_underspecified
 
-    demo_dishwasher_tab_underspecified.main(**vars(RunParameters.from_command_line()))
+    demo_pick_dishwasher_tab_underspecified.main(
+        **vars(RunParameters.from_command_line())
+    )

@@ -4,7 +4,27 @@ MuJoCo, without physics or on the real HSR, whether they talk and perceive, how 
 spawn and pick up objects and how they run their steps.
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+# %% finding the modules of this folder and of the suturo challenge
+
+import sys
+from pathlib import Path
+
+# Started from anywhere or imported by Giskard, the demos import each other and the
+# shared modules of the suturo challenge, such as hsr_gripper, by their bare names.
+sys.path[:0] = [
+    folder
+    for folder in map(
+        str,
+        [
+            Path(__file__).resolve().parent,
+            Path(__file__).resolve().parents[1] / "suturo_pick_and_place_challenge",
+        ],
+    )
+    if folder not in sys.path
+]
 
 # %% imports
 
@@ -28,7 +48,7 @@ from coraplex.plans.executors import (
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from cramph.composites import Sequence
 from cramph.statechart import Statechart
-from giskardpy.motion_statechart.tasks.cartesian_tasks import HoldPose
+from krrood.patterns.path_enumeration import PathEnumeration
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.collision_checking.collision_rules import (
@@ -50,17 +70,30 @@ from semantic_digital_twin.specifications.kinematic_structure_entities import (
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world_description.contact import ContactParameters
-from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from cramph.context import ContextExtension, StatechartContext
     from cramph.node import StatechartNode
     from semantic_digital_twin.collision_checking.collision_matrix import CollisionRule
     from semantic_digital_twin.robots.robot_parts import AbstractRobot
     from semantic_digital_twin.world import World
     from semantic_digital_twin.world_description.world_entity import Body
+
+# %% the files shipped with the demonstrations
+
+
+class DemoResourceFile(PathEnumeration):
+    """
+    The files in the ``ressources`` folder next to the demonstrations.
+    """
+
+    DISHWASHER_TAB = (
+        Path(__file__).resolve().parent / "ressources" / "dishwasher_tab.stl"
+    )
+    """
+    The mesh of the dishwasher tab.
+    """
+
 
 # %% how a demonstration runs
 
@@ -229,8 +262,7 @@ class AllowCollisionWithPickedObject(AllowCollisionRule):
 @dataclass(eq=False, repr=False, kw_only=True)
 class BaseHoldingPickUpAction(PickUpAction):
     """
-    A :class:`PickUpAction` that lets the robot touch the object it picks up, and whose
-    lift holds the base where it stands, so the object rises straight up.
+    A :class:`PickUpAction` that lets the robot touch the object it picks up.
     """
 
     def create_temporary_collision_rules(self) -> list[CollisionRule]:
@@ -238,18 +270,6 @@ class BaseHoldingPickUpAction(PickUpAction):
             *super().create_temporary_collision_rules(),
             AllowCollisionWithPickedObject(graspable=self.grasp_candidate.graspable),
         ]
-
-    def create_steps(self) -> list[StatechartNode]:
-        *grasping_steps, lift = super().create_steps()
-        lift.add_node(
-            node=HoldPose(
-                name="hold base while lifting",
-                kinematic_chain=KinematicChain(
-                    root=self.world.root, tip=self.robot.root
-                ),
-            )
-        )
-        return [*grasping_steps, lift]
 
 
 # %% the demonstration

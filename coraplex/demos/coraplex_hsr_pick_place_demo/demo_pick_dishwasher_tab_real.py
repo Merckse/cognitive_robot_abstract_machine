@@ -4,22 +4,40 @@ takes a tab that exists only in the world model from the table corner nearest to
 puts it back and parks its arm. It does not drive to the table and perceives nothing.
 
 Run it from this folder, on the real HSR with Giskard running and Giskard started with
-this folder on its ``PYTHONPATH``::
+this folder and ``../suturo_pick_and_place_challenge`` on its ``PYTHONPATH``::
 
     python demo_pick_dishwasher_tab_real.py
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+# %% finding the modules of this folder and of the suturo challenge
+
+import sys
+from pathlib import Path
+
+# Started from anywhere or imported by Giskard, the demos import each other and the
+# shared modules of the suturo challenge, such as hsr_gripper, by their bare names.
+sys.path[:0] = [
+    folder
+    for folder in map(
+        str,
+        [
+            Path(__file__).resolve().parent,
+            Path(__file__).resolve().parents[1] / "suturo_pick_and_place_challenge",
+        ],
+    )
+    if folder not in sys.path
+]
 
 # %% imports
 
 # Imported first: it hides the old robokudo of ~/robokudo_ws from all later imports.
 from demo_perceive_grasp_object_available import BaseHoldingPickUpAction
 
-import sys
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 
 import numpy as np
 from coraplex.datastructures.trajectory import PoseTrajectory
@@ -47,6 +65,7 @@ from semantic_digital_twin.specifications.kinematic_structure_entities import (
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world import World
 
+from demo_initialize import DemoResourceFile
 from demo_perceive_poses import PosePerceivingDemonstration
 from demo_pick_and_place_m1 import (
     PickAndPlaceDemonstration,
@@ -60,7 +79,6 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "coraplex_hsr_mujoco_d
 
 from demo_dishwasher_tab import (  # noqa: E402
     DishwasherTabTransportDemonstration,
-    SceneFile,
 )
 
 # %% the bodies
@@ -98,6 +116,7 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
     approach_clearance: float = 0.1
     """
     How far back along the approach the gripper starts its final approach, in meters:
+
     far enough to be reached while keeping clear of the table.
     """
 
@@ -124,8 +143,8 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
     def perform_plan(self, world: World) -> None:
         """
         Looks at the coffee table as :meth:`RobotDemonstration.perform_plan` does, then
-        lays the tab on it, picks it up, puts it back and parks the arm, without
-        moving to another standing pose.
+        lays the tab on it, picks it up, puts it back and parks the arm, without moving
+        to another standing pose.
         """
         super(PickAndPlaceDemonstration, self).perform_plan(world)
         tab = self.lay_tab_on_table(world=world)
@@ -182,12 +201,8 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
         ).bounding_box()
         robot_position = world.transform(robot.root.global_pose, table).position.to_np()
         spot = SpotOnSurface(
-            x=float(
-                np.sign(robot_position[0]) * (table_box.max_x - self.corner_inset)
-            ),
-            y=float(
-                np.sign(robot_position[1]) * (table_box.max_y - self.corner_inset)
-            ),
+            x=float(np.sign(robot_position[0]) * (table_box.max_x - self.corner_inset)),
+            y=float(np.sign(robot_position[1]) * (table_box.max_y - self.corner_inset)),
         )
         name = DryRunBody.DISHWASHER_TAB.value
         if not world.is_kinematic_structure_entity_in_world_by_name(name):
@@ -196,7 +211,7 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
                     name=name,
                     root_specification=BodySpecification.mesh(
                         name,
-                        str(SceneFile.DISHWASHER_TAB),
+                        str(DemoResourceFile.DISHWASHER_TAB),
                         connection_specification=Connection6DoFSpecification(),
                     ),
                 ),

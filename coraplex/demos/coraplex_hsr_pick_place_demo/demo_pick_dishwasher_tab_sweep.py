@@ -1,26 +1,44 @@
 """
-Tries the pick-up of :mod:`demo_dishwasher_tab_raw` in simulation with the tab at
+Tries the pick-up of :mod:`demo_pick_dishwasher_tab_raw` in simulation with the tab at
 several distances from the robot and turned several ways, and shows the success of
 each combination as a matrix.
 
 Run it from this folder::
 
-    python demo_dishwasher_tab_sweep.py
+    python demo_pick_dishwasher_tab_sweep.py
 
 Every trial is a process of its own, so a trial that fails ends only itself.
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+# %% finding the modules of this folder and of the suturo challenge
+
+import sys
+from pathlib import Path
+
+# Started from anywhere or imported by Giskard, the demos import each other and the
+# shared modules of the suturo challenge, such as hsr_gripper, by their bare names.
+sys.path[:0] = [
+    folder
+    for folder in map(
+        str,
+        [
+            Path(__file__).resolve().parent,
+            Path(__file__).resolve().parents[1] / "suturo_pick_and_place_challenge",
+        ],
+    )
+    if folder not in sys.path
+]
 
 # %% imports
 
 import argparse
 import csv
 import subprocess
-import sys
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
-from pathlib import Path
 
 import matplotlib
 import numpy as np
@@ -32,7 +50,7 @@ from semantic_digital_twin.semantic_annotations.semantic_annotations import (
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.world_entity import Body
 
-from demo_dishwasher_tab_raw import DishwasherTabRawDemonstration, RawDemoBody
+from demo_pick_dishwasher_tab_raw import DishwasherTabRawDemonstration, RawDemoBody
 
 matplotlib.use("Agg")
 
@@ -409,6 +427,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     # Giskard rebuilds the plan from class paths and cannot import "__main__".
-    import demo_dishwasher_tab_sweep
+    import demo_pick_dishwasher_tab_sweep
 
-    demo_dishwasher_tab_sweep.main()
+    demo_pick_dishwasher_tab_sweep.main()

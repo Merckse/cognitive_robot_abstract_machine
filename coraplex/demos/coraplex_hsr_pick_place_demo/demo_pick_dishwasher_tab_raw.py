@@ -5,20 +5,38 @@ nor perceives.
 
 Run it from this folder, in MuJoCo, without physics or on the real HSR::
 
-    python demo_dishwasher_tab_raw.py --execution mujoco
-    python demo_dishwasher_tab_raw.py --execution kinematic
-    python demo_dishwasher_tab_raw.py --execution real --talking
+    python demo_pick_dishwasher_tab_raw.py --execution mujoco
+    python demo_pick_dishwasher_tab_raw.py --execution kinematic
+    python demo_pick_dishwasher_tab_raw.py --execution real --talking
 """
 
+# ruff: noqa: E402
 from __future__ import annotations
+
+# %% finding the modules of this folder and of the suturo challenge
+
+import sys
+from pathlib import Path
+
+# Started from anywhere or imported by Giskard, the demos import each other and the
+# shared modules of the suturo challenge, such as hsr_gripper, by their bare names.
+sys.path[:0] = [
+    folder
+    for folder in map(
+        str,
+        [
+            Path(__file__).resolve().parent,
+            Path(__file__).resolve().parents[1] / "suturo_pick_and_place_challenge",
+        ],
+    )
+    if folder not in sys.path
+]
 
 # %% imports
 
-import sys
 from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import StrEnum
-from pathlib import Path
 
 import numpy as np
 
@@ -46,6 +64,7 @@ from semantic_digital_twin.world_description.world_entity import Body
 
 from demo_initialize import (
     BaseHoldingPickUpAction,
+    DemoResourceFile,
     ExecutionMode,
     RawDemonstration,
     RunParameters,
@@ -58,7 +77,6 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "coraplex_hsr_mujoco_d
 
 from demo_dishwasher_tab import (  # noqa: E402
     DishwasherTabTransportDemonstration,
-    SceneFile,
 )
 
 # %% the bodies
@@ -222,7 +240,7 @@ class DishwasherTabRawDemonstration(
                 world=world,
                 annotation_type=DishwasherTab,
                 name=name,
-                mesh_file=SceneFile.DISHWASHER_TAB,
+                mesh_file=DemoResourceFile.DISHWASHER_TAB,
             )
             # Also while the fingers hold it.
             self.allow_touching(world=world, bodies=tab.bodies_with_collision)
@@ -302,6 +320,6 @@ def main(
 
 if __name__ == "__main__":
     # Giskard rebuilds the plan from class paths and cannot import "__main__".
-    import demo_dishwasher_tab_raw
+    import demo_pick_dishwasher_tab_raw
 
-    demo_dishwasher_tab_raw.main(**vars(RunParameters.from_command_line()))
+    demo_pick_dishwasher_tab_raw.main(**vars(RunParameters.from_command_line()))

@@ -21,7 +21,7 @@ from enum import StrEnum
 
 import numpy as np
 
-from coraplex.plans.executors import PlanExecutor
+from coraplex.plans.executors import PlanExecutor, PhysicallySimulatedPlanExecutor
 from coraplex.robot_plans.actions.core.navigation import NavigateAction
 from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkArmsAction
@@ -226,7 +226,7 @@ class PlacingInShelfDemonstration(PlacingBackDemonstration):
 
 
 def main(
-    executor_type: type[PlanExecutor] = HsrRealRobotPlanExecutor,
+    executor_type: type[PlanExecutor] = PhysicallySimulatedPlanExecutor,
     collision_avoidance: bool = True,
     headless: bool = False,
 ) -> World:

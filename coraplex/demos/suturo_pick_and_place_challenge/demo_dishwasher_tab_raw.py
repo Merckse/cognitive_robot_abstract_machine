@@ -1,16 +1,13 @@
 """
 The HSR, standing before the coffee table, takes a tab that exists only in the world
-model from the table corner nearest to it and parks its arm with it. It neither drives,
-talks nor perceives.
+model from the table corner nearest to it and parks its arm with it. It neither drives
+nor perceives.
 
-Run it from this folder, in simulation::
+Run it from this folder, in MuJoCo, without physics or on the real HSR::
 
-    python demo_dishwasher_tab_raw.py
-
-On the real HSR, start Giskard with this folder on its ``PYTHONPATH`` and run::
-
-    python -c "import demo_dishwasher_tab_raw as demo, hsr_gripper; \\
-        demo.main(executor_type=hsr_gripper.HsrRealRobotPlanExecutor)"
+    python demo_dishwasher_tab_raw.py --execution mujoco
+    python demo_dishwasher_tab_raw.py --execution kinematic
+    python demo_dishwasher_tab_raw.py --execution real --talking
 """
 
 from __future__ import annotations
@@ -19,52 +16,42 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, field
+from datetime import timedelta
 from enum import StrEnum
 from pathlib import Path
 
 import numpy as np
 
 from coraplex.datastructures.trajectory import PoseTrajectory
-from coraplex.plans.executors import PhysicallySimulatedPlanExecutor, PlanExecutor
-from coraplex.robot_plans.actions.core.pick_up import PickUpAction
 from coraplex.robot_plans.actions.core.robot_body import (
     FollowToolCenterPointPathAction,
     MoveTorsoAction,
     ParkArmsAction,
 )
-from cramph.context import StatechartContext
-from cramph.node import StatechartNode
-from cramph.statechart import Statechart
 from cramph.composites import Sequence
-from giskardpy.motion_statechart.tasks.cartesian_tasks import HoldPose
+from cramph.context import StatechartContext
+from cramph.statechart import Statechart
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     Pose,
     Pose2D,
 )
-from semantic_digital_twin.collision_checking.collision_rules import (
-    AllowCollisionBetweenGroups,
-)
 from semantic_digital_twin.datastructures.definitions import TorsoState
-from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
-    LocalizationMapKitchenEnvironment,
-)
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     DishwasherTab,
-    Floor,
 )
-from semantic_digital_twin.specifications.connections import (
-    Connection6DoFSpecification,
-)
-from semantic_digital_twin.specifications.kinematic_structure_entities import (
-    BodySpecification,
-)
-from semantic_digital_twin.specifications.robots import RobotSpecification
-from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.contact import ContactParameters
-from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 from semantic_digital_twin.world_description.world_entity import Body
+
+from demo_initialize import (
+    BaseHoldingPickUpAction,
+    ExecutionMode,
+    RawDemonstration,
+    RunParameters,
+    SpotOnSurface,
+)
+from exceptions import PerceptionNotSupported
 
 # The simulated tab demo imports its sibling as ``demo``.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "coraplex_hsr_mujoco_demo"))
@@ -86,44 +73,27 @@ class RawDemoBody(StrEnum):
     COFFEE_TABLE = "coffee_table"
 
 
-# %% picking up
-
-
-@dataclass(eq=False, repr=False, kw_only=True)
-class TabPickUpAction(PickUpAction):
+class TabAnnouncement(StrEnum):
     """
-    A :class:`PickUpAction` whose lift holds the base where it stands, so the object
-    rises straight up.
+    What the HSR says about the dishwasher tab.
     """
 
-    def create_steps(self) -> list[StatechartNode]:
-        *grasping_steps, lift = super().create_steps()
-        lift.add_node(
-            node=HoldPose(
-                name="hold base while lifting",
-                kinematic_chain=KinematicChain(
-                    root=self.world.root, tip=self.robot.root
-                ),
-            )
-        )
-        return [*grasping_steps, lift]
+    PICKING_UP = "I will pick up the dishwasher tab."
 
 
 # %% the demonstration
 
 
 @dataclass(kw_only=True)
-class DishwasherTabRawDemonstration(DishwasherTabTransportDemonstration):
+class DishwasherTabRawDemonstration(
+    RawDemonstration, DishwasherTabTransportDemonstration
+):
     """
     The HSR takes the tab from above off the coffee table corner nearest to it, grasping
     it as :class:`DishwasherTabTransportDemonstration` does.
     """
 
     ros_node_name: str = "hsr_dishwasher_tab_raw_demo"
-
-    collision_avoidance: bool = True
-
-    scene_joints_movable: bool = False
 
     robot_start: HomogeneousTransformationMatrix = field(
         default_factory=lambda: HomogeneousTransformationMatrix.from_xyz_rpy(
@@ -152,23 +122,16 @@ class DishwasherTabRawDemonstration(DishwasherTabTransportDemonstration):
     How far above the table the closed gripper stays at the grasp, in meters.
     """
 
-    grasp_position_threshold: float = 0.02
+    grip_contact_time_constant: timedelta = timedelta(milliseconds=4)
     """
-    How close the hand comes to the grasp before the gripper closes, in meters.
+    How long a contact of the tab or a fingertip takes to resolve a penetration in
+    simulation; shorter keeps the fingers further out of the tab.
     """
 
-    impedance_ratio: float = 2.0
-
-    no_slip_iterations: int = 0
-
-    def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
-
-    def robot_specification(self) -> RobotSpecification:
-        return RobotSpecification(
-            semantic_annotation_type=self.used_robot,
-            odometry_T_robot_start=self.robot_start,
-        )
+    fingertip_friction: float = 1.0
+    """
+    The sliding friction coefficient of the simulated fingertips.
+    """
 
     def is_scene_populated(self, world: World) -> bool:
         return world.is_kinematic_structure_entity_in_world_by_name(
@@ -181,31 +144,16 @@ class DishwasherTabRawDemonstration(DishwasherTabTransportDemonstration):
         see :meth:`start_simulation`.
         """
 
-    def acquire_world(self) -> World:
-        """
-        Obtain the world as :meth:`RobotDemonstration.acquire_world` does, in which the
-        HSR may touch the kitchen's floors.
-        """
-        world = super().acquire_world()
-        [robot] = world.get_semantic_annotations_by_type(self.used_robot)
-        with world.modify_world():
-            world.collision_manager.add_ignore_collision_rule(
-                AllowCollisionBetweenGroups(
-                    body_group_a=robot.bodies_with_collision,
-                    body_group_b=[
-                        floor.root
-                        for floor in world.get_semantic_annotations_by_type(Floor)
-                    ],
-                )
-            )
-        return world
-
     def start_simulation(self, world: World) -> None:
         """
-        Lays the tab on the coffee table first, so the physics starts with it lying
-        there, then does what :meth:`RobotDemonstration.start_simulation` does.
+        Lays the tab on the coffee table and stiffens the contacts of the grasp first,
+        so the physics starts with both, then does what
+        :meth:`RobotDemonstration.start_simulation` does.
         """
-        self.lay_tab_on_table(world=world)
+        if self.perception:
+            raise PerceptionNotSupported(demonstration_type=type(self))
+        tab = self.lay_tab_on_table(world=world)
+        self.stiffen_grasp_contacts(tab=tab)
         super().start_simulation(world)
 
     def build_statechart(self, context: StatechartContext) -> Statechart:
@@ -220,7 +168,7 @@ class DishwasherTabRawDemonstration(DishwasherTabTransportDemonstration):
         grasp = self._compute_grasp(
             standing_pose=Pose2D.from_pose(robot.root.global_pose), graspable=tab
         )
-        pick_up = TabPickUpAction(
+        pick_up = BaseHoldingPickUpAction(
             grasp_candidate=grasp,
             arm=arm,
             position_threshold=self.grasp_position_threshold,
@@ -245,6 +193,9 @@ class DishwasherTabRawDemonstration(DishwasherTabTransportDemonstration):
                             poses=[world.transform(pre_grasp_pose, world.root)]
                         ),
                     ),
+                    *self.create_saying_steps(
+                        sentence=TabAnnouncement.PICKING_UP.value
+                    ),
                     pick_up,
                     ParkArmsAction(arms=[arm]),
                     MoveTorsoAction(torso_state=TorsoState.LOW),
@@ -267,35 +218,34 @@ class DishwasherTabRawDemonstration(DishwasherTabTransportDemonstration):
         if world.is_kinematic_structure_entity_in_world_by_name(name):
             tab = world.get_semantic_annotation_by_name(name)
         else:
-            tab = DishwasherTab.get_annotation_specification(
+            tab = self.spawn_graspable(
+                world=world,
+                annotation_type=DishwasherTab,
                 name=name,
-                root_specification=BodySpecification.mesh(
-                    name,
-                    str(SceneFile.DISHWASHER_TAB),
-                    connection_specification=Connection6DoFSpecification(),
-                ),
-            ).spawn(world)
-            ContactParameters.create_for_grasped_object().apply_to([tab.root])
-            self.allow_touching_tab(tab=tab)
+                mesh_file=SceneFile.DISHWASHER_TAB,
+            )
+            # Also while the fingers hold it.
+            self.allow_touching(world=world, bodies=tab.bodies_with_collision)
         tab.root.parent_connection.origin = world.transform(
             self.compute_corner_pose(table=table, tab=tab), world.root
         ).homogeneous_matrix
         return tab
 
-    def allow_touching_tab(self, *, tab: DishwasherTab) -> None:
+    def stiffen_grasp_contacts(self, *, tab: DishwasherTab) -> None:
         """
-        :param tab: The tab, which collision avoidance then ignores for the whole robot,
-            also while the fingers hold it.
+        :param tab: The tab, which gets the contacts a gripper holds it by, as do the
+            robot's fingertips, since physics blends the two sides of a contact.
         """
+        ContactParameters.create_for_grasped_object(
+            resolution_time_constant=self.grip_contact_time_constant
+        ).apply_to(tab.bodies_with_collision)
         world = tab.root._world
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
-        with world.modify_world():
-            world.collision_manager.add_ignore_collision_rule(
-                AllowCollisionBetweenGroups(
-                    body_group_a=robot.bodies_with_collision,
-                    body_group_b=[tab.root],
-                )
-            )
+        [arm] = robot.all_arms
+        ContactParameters.create_for_grasped_object(
+            sliding_friction=self.fingertip_friction,
+            resolution_time_constant=self.grip_contact_time_constant,
+        ).apply_to([finger.tip for finger in arm.end_effector.fingers])
 
     def compute_corner_pose(self, *, table: Body, tab: DishwasherTab) -> Pose:
         """
@@ -309,46 +259,49 @@ class DishwasherTabRawDemonstration(DishwasherTabTransportDemonstration):
         table_box = table.collision.as_bounding_box_collection_in_frame(
             table
         ).bounding_box()
-        tab_box = tab.root.collision.as_bounding_box_collection_in_frame(
-            tab.root
-        ).bounding_box()
         robot_position = world.transform(robot.root.global_pose, table).position.to_np()
-        return Pose.from_xyz_rpy(
+        spot = SpotOnSurface(
             x=float(np.sign(robot_position[0]) * (table_box.max_x - self.corner_inset)),
             y=float(np.sign(robot_position[1]) * (table_box.max_y - self.corner_inset)),
-            z=table_box.max_z - tab_box.min_z,
-            reference_frame=table,
         )
+        return spot.compute_resting_pose(surface=table, body=tab.root)
 
 
 # %% running the demonstration
 
 
 def main(
-    executor_type: type[PlanExecutor] = PhysicallySimulatedPlanExecutor,
-    collision_avoidance: bool = True,
+    execution: ExecutionMode = ExecutionMode.PHYSICS_SIMULATION,
+    talking: bool = False,
+    perception: bool = False,
     headless: bool = False,
-    scene_joints_movable: bool=False
+    collision_avoidance: bool = True,
+    scene_joints_movable: bool = False,
 ) -> World:
     """
     Run the demonstration.
 
-    :param executor_type: The executor running the plan, which decides whether it drives
-        the real robot or simulates it.
-    :param collision_avoidance: Whether the statechart avoids collisions.
-    :param headless: Whether the physics runs without a viewer.
+    :param execution: What performs the plan: MuJoCo, no physics, or the real robot.
+    :param talking: Whether the robot says what it is about to do.
+    :param perception: Not supported by this demonstration.
+    :param headless: Whether MuJoCo runs without a window.
+    :param collision_avoidance: Whether the motions avoid collisions.
+    :param scene_joints_movable: Whether the furniture's joints can move.
     :return: The world the HSR picked up the tab in.
     """
-    return DishwasherTabRawDemonstration(
-        executor_type=executor_type,
-        collision_avoidance=collision_avoidance,
+    parameters = RunParameters(
+        execution=execution,
+        talking=talking,
+        perception=perception,
         headless=headless,
-        scene_joints_movable=scene_joints_movable
-    ).run()
+        collision_avoidance=collision_avoidance,
+        scene_joints_movable=scene_joints_movable,
+    )
+    return DishwasherTabRawDemonstration.from_parameters(parameters=parameters).run()
 
 
 if __name__ == "__main__":
     # Giskard rebuilds the plan from class paths and cannot import "__main__".
     import demo_dishwasher_tab_raw
 
-    demo_dishwasher_tab_raw.main()
+    demo_dishwasher_tab_raw.main(**vars(RunParameters.from_command_line()))

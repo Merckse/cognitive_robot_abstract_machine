@@ -62,14 +62,14 @@ from robokudo.annotators.detected_objects_announcer import RobotVoiceInput
 from robokudo.annotators.exceptions import RobotVoiceMessagesUnavailable
 from robokudo_msgs.msg import ObjectDesignator
 from rosidl_runtime_py.utilities import get_action, get_message
+from semantic_digital_twin.predefined_maps.kitchen_environment import (
+    KitchenEnvironment,
+)
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
 )
 from semantic_digital_twin.datastructures.definitions import TorsoState
-from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
-    LocalizationMapKitchenEnvironment,
-)
 from semantic_digital_twin.robots.hsrb import HSRB
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
@@ -1587,7 +1587,7 @@ class ShelvingDemonstration(RobotDemonstration):
     # %% the scene
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
+        return WorldSpecification(world_source=KitchenEnvironment())
 
     def robot_specification(self) -> RobotSpecification:
         return RobotSpecification(

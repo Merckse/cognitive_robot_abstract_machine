@@ -50,13 +50,13 @@ from cramph.composites import Sequence
 from cramph.statechart import Statechart
 from krrood.patterns.path_enumeration import PathEnumeration
 from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose
+from semantic_digital_twin.predefined_maps.kitchen_environment import (
+    KitchenEnvironment,
+)
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
     AllowCollisionRule,
-)
-from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
-    LocalizationMapKitchenEnvironment,
 )
 from semantic_digital_twin.robots.hsrb import HSRB
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
@@ -357,7 +357,7 @@ class RawDemonstration(RobotDemonstration):
     # %% the scene and its physics
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
+        return WorldSpecification(world_source=KitchenEnvironment())
 
     def robot_specification(self) -> RobotSpecification:
         return RobotSpecification(

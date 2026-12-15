@@ -31,14 +31,14 @@ from giskardpy.motion_statechart.tasks.collision_avoidance import (
     UpdateTemporaryCollisionRules,
 )
 from krrood_spatial_math.spatial_types import Pose, Pose2D
+from semantic_digital_twin.predefined_maps.kitchen_environment import (
+    KitchenEnvironment,
+)
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
 )
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
-from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
-    LocalizationMapKitchenEnvironment,
-)
 from semantic_digital_twin.robots.robot_parts import Arm
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world import World
@@ -59,8 +59,8 @@ from speech.say_action import SayAction
 
 class ShelvingAnnouncement(StrEnum):
     """
-    What the HSR says right before it sets the object it holds down in the cupboard, with
-    ``{object_name}`` filled in with the spoken name of the object.
+    What the HSR says right before it sets the object it holds down in the cupboard,
+    with ``{object_name}`` filled in with the spoken name of the object.
     """
 
     PUTTING_IN_SHELF = "I will put the {object_name} in the shelf."
@@ -100,7 +100,8 @@ class PlacingInShelfDemonstration(PlacingBackDemonstration):
         ]
     )
     """
-    The shelf layers of the cupboard of the localization map kitchen, from the lowest up.
+    The shelf layers of the cupboard of the localization map kitchen, from the lowest
+    up.
     """
 
     shelf_layer_index: int = 1
@@ -112,12 +113,12 @@ class PlacingInShelfDemonstration(PlacingBackDemonstration):
         default_factory=lambda: SpotOnSurface(x=-0.08, y=0.0)
     )
     """
-    Where on the shelf layer the object is put, in the layer's frame, whose x axis points
-    into the cupboard.
+    Where on the shelf layer the object is put, in the layer's frame, whose x axis
+    points into the cupboard.
     """
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
+        return WorldSpecification(world_source=KitchenEnvironment())
 
     def create_taking_steps(
         self,

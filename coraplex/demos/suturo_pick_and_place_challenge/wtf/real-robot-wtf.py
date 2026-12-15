@@ -38,15 +38,15 @@ from krrood_spatial_math.spatial_types import (
     Pose,
     Pose2D,
 )
+from semantic_digital_twin.predefined_maps.kitchen_environment import (
+    KitchenEnvironment,
+)
 from semantic_digital_twin.datastructures.definitions import (
     GripperState,
     StaticJointState,
     TorsoState,
 )
 from semantic_digital_twin.datastructures.joint_state import JointState
-from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
-    LocalizationMapKitchenEnvironment,
-)
 from semantic_digital_twin.robots.hsrb import HSRB, HSRBJoint
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Floor
 from semantic_digital_twin.specifications.robots import RobotSpecification
@@ -135,7 +135,7 @@ class RealRobotBodyCheckDemonstration(RobotDemonstration):
     """
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
+        return WorldSpecification(world_source=KitchenEnvironment())
 
     def robot_specification(self) -> RobotSpecification:
         return RobotSpecification(

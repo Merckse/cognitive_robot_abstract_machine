@@ -49,10 +49,10 @@ from coraplex.robot_plans.actions.core.robot_body import (
     ParkArmsAction,
 )
 from krrood_spatial_math.spatial_types import Pose2D
-from semantic_digital_twin.datastructures.definitions import TorsoState
-from semantic_digital_twin.predefined_maps.kitchen_environment_new import (
-    LocalizationMapKitchenEnvironment,
+from semantic_digital_twin.predefined_maps.kitchen_environment import (
+    KitchenEnvironment,
 )
+from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     DishwasherTab,
 )
@@ -126,7 +126,7 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
     """
 
     def scene_specification(self) -> WorldSpecification:
-        return WorldSpecification(world_source=LocalizationMapKitchenEnvironment())
+        return WorldSpecification(world_source=KitchenEnvironment())
 
     def find_dining_table_area(self, *, world: World) -> SurveyedArea:
         """

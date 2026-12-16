@@ -9,7 +9,6 @@ Run it from this folder::
 
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -57,12 +56,6 @@ class DishwasherTabTransportDemonstration(MilkTransportDemonstration):
     The dishwasher tab, lying on the counter.
     """
 
-    minimum_approach_tilt: float = 0.6
-    """
-    The smallest angle off vertical, in radians, at which the hand comes down onto an
-    object from above.
-    """
-
     gripper_clearance: float = 0.003
     """
     How far above the surface an object stands on the closed gripper stays at the grasp,
@@ -75,11 +68,10 @@ class DishwasherTabTransportDemonstration(MilkTransportDemonstration):
         """
         :param standing_pose: Where the robot stands to take ``graspable``.
         :param graspable: An object lying flat.
-        :return: The grasp of ``graspable`` closest to the robot standing there, tilted
-            as :meth:`_tilt_grasp_pose` does and turned about its approach axis the way
-            the hand reaches with the smaller turn of its wrist, at the height where the
-            closed gripper stays :attr:`gripper_clearance` above the bottom of
-            ``graspable``.
+        :return: The diagonal grasp of ``graspable`` closest to the robot standing
+            there, turned about its approach axis the way the hand reaches with the
+            smaller turn of its wrist, at the height where the closed gripper stays
+            :attr:`gripper_clearance` above the bottom of ``graspable``.
         """
         world = graspable.root._world
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
@@ -89,14 +81,11 @@ class DishwasherTabTransportDemonstration(MilkTransportDemonstration):
         )()
         grasp_pose = min(
             (
-                self._tilt_grasp_pose(grasp_pose=pose, standing_pose=standing_pose)
-                for pose in (
-                    closest.grasp_pose,
-                    (
-                        closest.grasp_pose.homogeneous_matrix
-                        @ HomogeneousTransformationMatrix.from_xyz_rpy(roll=np.pi)
-                    ).pose,
-                )
+                closest.grasp_pose,
+                (
+                    closest.grasp_pose.homogeneous_matrix
+                    @ HomogeneousTransformationMatrix.from_xyz_rpy(roll=np.pi)
+                ).pose,
             ),
             key=lambda pose: self._compute_wrist_turn(
                 grasp_pose=pose, standing_pose=standing_pose, robot=robot
@@ -113,38 +102,6 @@ class DishwasherTabTransportDemonstration(MilkTransportDemonstration):
         )
         grasp_pose.z = grasp_pose.z + self.gripper_clearance - gripper_gap
         return GraspCandidate(graspable=graspable, grasp_pose=grasp_pose)
-
-    def _tilt_grasp_pose(self, *, grasp_pose: Pose, standing_pose: Pose2D) -> Pose:
-        """
-        :param grasp_pose: A grasp from above, in the frame of the object it is on.
-        :param standing_pose: Where the robot stands while it takes the grasp.
-        :return: A copy of ``grasp_pose``, turned about its closing axis to lean away
-            from ``standing_pose`` by :attr:`minimum_approach_tilt` off vertical where
-            it came down steeper than that.
-        """
-        object_T_grasp = grasp_pose.to_np()
-        off_vertical = float(np.arccos(np.clip(-object_T_grasp[2, 0], -1.0, 1.0)))
-        if off_vertical >= self.minimum_approach_tilt:
-            return deepcopy(grasp_pose)
-        world = grasp_pose.reference_frame._world
-        object_V_away_from_standing = (
-            object_T_grasp[:3, 3]
-            - world.transform(standing_pose.pose, grasp_pose.reference_frame).to_np()[
-                :3, 3
-            ]
-        )
-        tilt = self.minimum_approach_tilt - off_vertical
-        tilted_poses = [
-            (
-                grasp_pose.homogeneous_matrix
-                @ HomogeneousTransformationMatrix.from_xyz_rpy(pitch=direction * tilt)
-            ).pose
-            for direction in (1.0, -1.0)
-        ]
-        return max(
-            tilted_poses,
-            key=lambda pose: float(pose.to_np()[:3, 0] @ object_V_away_from_standing),
-        )
 
     def _compute_wrist_turn(
         self, *, grasp_pose: Pose, standing_pose: Pose2D, robot: AbstractRobot

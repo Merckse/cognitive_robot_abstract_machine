@@ -1,12 +1,17 @@
 """
 A dry run of picking up a dishwasher tab: the HSR, standing before the coffee table,
 takes a tab that exists only in the world model from the table corner nearest to it,
-puts it back and parks its arm. It does not drive to the table and perceives nothing.
+and lifts it. It does not drive to the table and perceives nothing.
 
-Run it from this folder, on the real HSR with Giskard running and Giskard started with
-this folder and ``../suturo_pick_and_place_challenge`` on its ``PYTHONPATH``::
+Run it from this folder. On the real HSR, Giskard has to be running, started with this
+folder and ``../suturo_pick_and_place_challenge`` on its ``PYTHONPATH``::
 
     python demo_pick_dishwasher_tab_real.py
+    python demo_pick_dishwasher_tab_real.py --execution mujoco [--headless]
+    python demo_pick_dishwasher_tab_real.py --execution kinematic
+
+The first runs on the real robot, the others on the simulated one, with or without the
+physics of MuJoCo.
 """
 
 # ruff: noqa: E402
@@ -36,19 +41,21 @@ sys.path[:0] = [
 # Imported first: it hides the old robokudo of ~/robokudo_ws from all later imports.
 from demo_perceive_grasp_object_available import BaseHoldingPickUpAction
 
-from dataclasses import dataclass
+import argparse
+from dataclasses import dataclass, field
+from datetime import timedelta
 from enum import StrEnum
 
 import numpy as np
 from coraplex.datastructures.trajectory import PoseTrajectory
-from coraplex.plans.executors import PlanExecutor
-from coraplex.robot_plans.actions.core.placing import PlaceAction
 from coraplex.robot_plans.actions.core.robot_body import (
     FollowToolCenterPointPathAction,
     MoveTorsoAction,
-    ParkArmsAction,
 )
-from krrood_spatial_math.spatial_types import Pose2D
+from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose2D
+from semantic_digital_twin.collision_checking.collision_rules import (
+    AllowCollisionBetweenGroups,
+)
 from semantic_digital_twin.predefined_maps.kitchen_environment import (
     KitchenEnvironment,
 )
@@ -64,15 +71,16 @@ from semantic_digital_twin.specifications.kinematic_structure_entities import (
 )
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world import World
+from semantic_digital_twin.world_description.world_entity import Body
+from semantic_digital_twin.world_description.contact import ContactParameters
 
-from demo_initialize import DemoResourceFile
+from demo_initialize import DemoResourceFile, ExecutionMode
 from demo_perceive_poses import PosePerceivingDemonstration
 from demo_pick_and_place_m1 import (
     PickAndPlaceDemonstration,
     SpotOnSurface,
     SurveyedArea,
 )
-from hsr_gripper import HsrRealRobotPlanExecutor
 
 # The simulated tab demo imports its sibling as ``demo``.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "coraplex_hsr_mujoco_demo"))
@@ -100,12 +108,17 @@ class DryRunBody(StrEnum):
 class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
     """
     The HSR takes the tab from above off the coffee table corner nearest to it, as the
-    simulated tab demo grasps it, and puts it back.
+    simulated tab demo grasps it, and lifts it.
     """
 
     ros_node_name: str = "hsr_pick_dishwasher_tab_demo"
     """
     Name of the node this demonstration registers.
+    """
+
+    collision_avoidance: bool = True
+    """
+    Whether collision avoidance is added to every motion state chart of this run.
     """
 
     corner_inset: float = 0.08
@@ -120,13 +133,74 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
     far enough to be reached while keeping clear of the table.
     """
 
-    gripper_clearance: float = 0.02
+    gripper_clearance: float = 0.003
     """
     How far above the table the closed gripper stays at the grasp, in meters.
     """
 
+    robot_start: HomogeneousTransformationMatrix = field(
+        default_factory=lambda: HomogeneousTransformationMatrix.from_xyz_rpy(
+            x=3.7, y=2.5
+        )
+    )
+    """
+    Where the simulated HSR stands, before the coffee table and facing it; the real
+    robot stays where it is.
+    """
+
+    grip_contact_time_constant: timedelta = timedelta(milliseconds=4)
+    """
+    How long a contact of the tab or a fingertip takes to resolve a penetration in
+    simulation; shorter keeps the fingers further out of the tab.
+    """
+
+    fingertip_friction: float = 1.0
+    """
+    The sliding friction of the fingertips in simulation.
+    """
+
     def scene_specification(self) -> WorldSpecification:
         return WorldSpecification(world_source=KitchenEnvironment())
+
+    def start_simulation(self, world: World) -> None:
+        """
+        In a simulated run, lays the tab on the coffee table, lets the robot touch it
+        and stiffens the contacts of the grasp first, so the physics starts with all
+        three, then does what :meth:`RobotDemonstration.start_simulation` does.
+        """
+        if self.runs_in_simulation:
+            tab = self.lay_tab_on_table(world=world)
+            self.allow_touching(world=world, bodies=tab.bodies_with_collision)
+            self.stiffen_grasp_contacts(tab=tab)
+        super().start_simulation(world)
+
+    def allow_touching(self, *, world: World, bodies: list[Body]) -> None:
+        """
+        :param world: The world the plan is performed in.
+        :param bodies: What collision avoidance then ignores for the whole robot.
+        """
+        [robot] = world.get_semantic_annotations_by_type(self.used_robot)
+        with world.modify_world():
+            world.collision_manager.add_ignore_collision_rule(
+                AllowCollisionBetweenGroups(
+                    body_group_a=robot.bodies_with_collision, body_group_b=bodies
+                )
+            )
+
+    def stiffen_grasp_contacts(self, *, tab: DishwasherTab) -> None:
+        """
+        :param tab: The tab, which gets the contacts a gripper holds it by, as do the
+            robot's fingertips, since physics blends the two sides of a contact.
+        """
+        ContactParameters.create_for_grasped_object(
+            resolution_time_constant=self.grip_contact_time_constant
+        ).apply_to(tab.bodies_with_collision)
+        [robot] = tab.root._world.get_semantic_annotations_by_type(self.used_robot)
+        [arm] = robot.all_arms
+        ContactParameters.create_for_grasped_object(
+            sliding_friction=self.fingertip_friction,
+            resolution_time_constant=self.grip_contact_time_constant,
+        ).apply_to([finger.tip for finger in arm.end_effector.fingers])
 
     def find_dining_table_area(self, *, world: World) -> SurveyedArea:
         """
@@ -143,8 +217,7 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
     def perform_plan(self, world: World) -> None:
         """
         Looks at the coffee table as :meth:`RobotDemonstration.perform_plan` does, then
-        lays the tab on it, picks it up, puts it back and parks the arm, without moving
-        to another standing pose.
+        lays the tab on it and picks it up, without moving to another standing pose.
         """
         super(PickAndPlaceDemonstration, self).perform_plan(world)
         tab = self.lay_tab_on_table(world=world)
@@ -155,7 +228,6 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
         )._compute_grasp(
             standing_pose=Pose2D.from_pose(robot.root.global_pose), graspable=tab
         )
-        tab_pose = tab.root.global_pose
         pick_up = BaseHoldingPickUpAction(
             grasp_candidate=grasp,
             arm=arm,
@@ -180,9 +252,6 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
                     ),
                 ),
                 pick_up,
-                PlaceAction(arm=arm, graspable=tab, goal_pose=tab_pose),
-                ParkArmsAction(arms=[arm]),
-                MoveTorsoAction(torso_state=TorsoState.LOW),
             ],
         )
 
@@ -228,21 +297,20 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
 
 
 def main(
-    executor_type: type[PlanExecutor] = HsrRealRobotPlanExecutor,
+    execution: ExecutionMode = ExecutionMode.REAL_ROBOT,
     collision_avoidance: bool = True,
     headless: bool = False,
 ) -> World:
     """
     Run the demonstration.
 
-    :param executor_type: The executor running the plan, which decides whether it drives
-        the real robot or simulates it.
+    :param execution: What performs the plan: the real robot or one of the simulations.
     :param collision_avoidance: Whether the statechart avoids collisions.
     :param headless: Whether the physics runs without a viewer.
     :return: The world the HSR picked up the tab in.
     """
     return DishwasherTabDryRunDemonstration(
-        executor_type=executor_type,
+        executor_type=execution.executor_type,
         collision_avoidance=collision_avoidance,
         headless=headless,
     ).run()
@@ -252,4 +320,15 @@ if __name__ == "__main__":
     # Giskard rebuilds the plan from class paths and cannot import "__main__".
     import demo_pick_dishwasher_tab_real
 
-    demo_pick_dishwasher_tab_real.main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--execution",
+        type=ExecutionMode,
+        choices=list(ExecutionMode),
+        default=ExecutionMode.REAL_ROBOT,
+    )
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument(
+        "--no-collision-avoidance", dest="collision_avoidance", action="store_false"
+    )
+    demo_pick_dishwasher_tab_real.main(**vars(parser.parse_args()))

@@ -60,6 +60,7 @@ from semantic_digital_twin.predefined_maps.kitchen_environment import (
     KitchenEnvironment,
 )
 from semantic_digital_twin.datastructures.definitions import TorsoState
+from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     DishwasherTab,
 )
@@ -136,6 +137,12 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
     gripper_clearance: float = 0.003
     """
     How far above the table the closed gripper stays at the grasp, in meters.
+    """
+
+    fingertip_offset: float = 0.029
+    """
+    How far the grasp is pulled back along its approach, in meters, so that the
+    fingertips rather than the palm reach the tab.
     """
 
     robot_start: HomogeneousTransformationMatrix = field(
@@ -216,17 +223,27 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
 
     def perform_plan(self, world: World) -> None:
         """
-        Looks at the coffee table as :meth:`RobotDemonstration.perform_plan` does, then
-        lays the tab on it and picks it up, without moving to another standing pose.
+        Lays the tab on the coffee table, looks at the table as
+        :meth:`RobotDemonstration.perform_plan` does, then picks the tab up, without
+        moving to another standing pose.
         """
-        super(PickAndPlaceDemonstration, self).perform_plan(world)
         tab = self.lay_tab_on_table(world=world)
+        super(PickAndPlaceDemonstration, self).perform_plan(world)
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
         [arm] = robot.all_arms
         grasp = DishwasherTabTransportDemonstration(
             gripper_clearance=self.gripper_clearance
         )._compute_grasp(
             standing_pose=Pose2D.from_pose(robot.root.global_pose), graspable=tab
+        )
+        grasp = GraspCandidate(
+            graspable=tab,
+            grasp_pose=(
+                grasp.grasp_pose.homogeneous_matrix
+                @ HomogeneousTransformationMatrix.from_xyz_rpy(
+                    x=-self.fingertip_offset
+                )
+            ).pose,
         )
         pick_up = BaseHoldingPickUpAction(
             grasp_candidate=grasp,
@@ -287,6 +304,10 @@ class DishwasherTabDryRunDemonstration(PosePerceivingDemonstration):
                 surface=table,
             )
         tab = world.get_semantic_annotation_by_name(name)
+        # A tab an earlier run picked up still hangs from the hand, where Giskard
+        # counts it as part of the robot and aborts on it touching the table.
+        with world.modify_world():
+            world.move_branch(tab.root, world.root)
         tab.root.parent_connection.origin = world.transform(
             spot.compute_resting_pose(surface=table, body=tab.root), world.root
         ).homogeneous_matrix
@@ -300,6 +321,7 @@ def main(
     execution: ExecutionMode = ExecutionMode.REAL_ROBOT,
     collision_avoidance: bool = True,
     headless: bool = False,
+    fingertip_offset: float = DishwasherTabDryRunDemonstration.fingertip_offset,
 ) -> World:
     """
     Run the demonstration.
@@ -307,12 +329,15 @@ def main(
     :param execution: What performs the plan: the real robot or one of the simulations.
     :param collision_avoidance: Whether the statechart avoids collisions.
     :param headless: Whether the physics runs without a viewer.
+    :param fingertip_offset: How far the grasp is pulled back along its approach, in
+        meters.
     :return: The world the HSR picked up the tab in.
     """
     return DishwasherTabDryRunDemonstration(
         executor_type=execution.executor_type,
         collision_avoidance=collision_avoidance,
         headless=headless,
+        fingertip_offset=fingertip_offset,
     ).run()
 
 
@@ -328,6 +353,11 @@ if __name__ == "__main__":
         default=ExecutionMode.REAL_ROBOT,
     )
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument(
+        "--fingertip-offset",
+        type=float,
+        default=DishwasherTabDryRunDemonstration.fingertip_offset,
+    )
     parser.add_argument(
         "--no-collision-avoidance", dest="collision_avoidance", action="store_false"
     )

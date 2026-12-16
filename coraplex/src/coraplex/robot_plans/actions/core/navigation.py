@@ -393,6 +393,9 @@ class PathPlanningNavigateAction(
         """
         The points the robot travels through to get from :attr:`start` to the target.
 
+        A start closer to an obstacle than :attr:`obstacle_clearance` is first left
+        straight for the nearest point that keeps the clearance.
+
         :return: The path, beginning at :attr:`start` and ending at the target's
             position, each waypoint in the frame of the free space above the floor it
             lies on.
@@ -422,15 +425,27 @@ class PathPlanningNavigateAction(
         )
         if not goal_free_space.is_free(point=target_in_free_space):
             raise NavigationGoalOutsideFreeSpace(goal=self.planar_goal_pose)
-        return AdjoiningFreeSpaces(
+        start_free_space = free_spaces[floors.index(start_floor)]
+        start_position = self._start_position
+        starts_in_free_space = start_free_space.is_free(
+            point=self.world.transform(
+                start_position, start_free_space.search_space.reference_frame
+            )
+        )
+        path_start = (
+            start_position
+            if starts_in_free_space
+            else start_free_space.nearest_free_point(point=start_position)
+        )
+        path = AdjoiningFreeSpaces(
             world=self.world, free_spaces=free_spaces
         ).path_from_to(
-            start=PlaceInFreeSpace(
-                free_space=free_spaces[floors.index(start_floor)],
-                position=self._start_position,
-            ),
+            start=PlaceInFreeSpace(free_space=start_free_space, position=path_start),
             goal=PlaceInFreeSpace(free_space=goal_free_space, position=target_position),
         )
+        if path is None or starts_in_free_space:
+            return path
+        return [start_position, *path]
 
 
 @dataclass(eq=False, repr=False, kw_only=True)

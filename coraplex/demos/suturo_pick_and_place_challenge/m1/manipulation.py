@@ -16,27 +16,22 @@ from coraplex.robot_plans.actions.core.robot_body import (
     MoveTorsoAction,
     ParkArmsAction,
 )
-from cramph.composites import Parallel, Sequence
-from giskardpy.motion_statechart.tasks.collision_avoidance import (
-    UpdateTemporaryCollisionRules,
-)
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
     Pose,
     Pose2D,
 )
-from semantic_digital_twin.collision_checking.collision_rules import (
-    AllowCollisionBetweenGroups,
-)
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
+from semantic_digital_twin.reasoning.predicates import SupportedBy
+from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     ShelfLayer,
     TrashCan,
 )
 from typing_extensions import TYPE_CHECKING
 
-from m1.exceptions import ObjectNotPickedUp
+from m1.exceptions import NoFreeTableSpot, NoGraspFitsHand, ObjectNotPickedUp
 from m1.scene import KitchenFurniture, KitchenScene, SpotOnSurface
 
 if TYPE_CHECKING:
@@ -44,10 +39,7 @@ if TYPE_CHECKING:
     from krrood.entity_query_language.query.match import Match
     from semantic_digital_twin.robots.abstract_robot import AbstractRobot
     from semantic_digital_twin.robots.robot_parts import Arm
-    from semantic_digital_twin.semantic_annotations.mixins import (
-        HasRootBody,
-        IsGraspable,
-    )
+    from semantic_digital_twin.semantic_annotations.mixins import HasRootBody
     from semantic_digital_twin.world_description.world_entity import Body
 
 # %% where an object goes
@@ -275,6 +267,12 @@ class ArmManipulation(Manipulation):
     The kitchen, which says how far the robot raises its torso for each shelf layer.
     """
 
+    drive_threshold: float
+    """
+    How far the base may be from a pose it drives to, in meters and in radians, to count
+    as arrived.
+    """
+
     standing_distance: float = 0.7
     """
     How far the robot's base stands from what it reaches for in front of it, in meters.
@@ -284,13 +282,6 @@ class ArmManipulation(Manipulation):
     """
     How far the robot drives back after handling an object before it parks the arm
     fully, in meters, so the arm does not sweep over the objects beside it.
-    """
-
-    grasp_position_threshold: float = 0.02
-    """
-    How close the hand comes to the grasp before the gripper closes, in meters. Looser
-    than the default of :class:`PickUpAction`, which the real hand did not reach with a
-    box between its fingers.
     """
 
     shelf_standing_distance: float = 0.75
@@ -323,6 +314,23 @@ class ArmManipulation(Manipulation):
     How far from its neighbour an object is set down, between their origins, in meters.
     """
 
+    table_spot_clearance: float = 0.05
+    """
+    How far an object set down on a table stays from the bounding box of every other
+    object standing on it, in meters, counted from a circle around the set down object.
+    """
+
+    table_spot_search_step: float = 0.02
+    """
+    How far apart the points are that are tried as a free spot on a table, in meters.
+    """
+
+    table_spot_reach_samples: int = 30
+    """
+    How many points along the straight reach from the robot to a spot on a table are
+    checked to keep clear of the objects standing on it.
+    """
+
     trash_approach_yaw: float = np.pi
     """
     Which way the robot faces the trash can to drop an object into it, as a yaw in the
@@ -333,6 +341,30 @@ class ArmManipulation(Manipulation):
     """
     How far above the trash can's rim the bottom of a dropped object is when it is let
     go, in meters.
+    """
+
+    grasp_position_threshold: float = 0.02
+    """
+    How close the hand comes to the grasp before the gripper closes, in meters. Looser
+    than the default of :class:`PickUpAction`, which the real hand did not reach with a
+    box between its fingers.
+    """
+
+    grasp_depth: float = 0.01
+    """
+    How much further in than the middle of an object the hand grasps it, along the
+    horizontal part of its approach, in meters; a grasp from above is not moved.
+    """
+
+    hand_opening: float = 0.137
+    """
+    How wide the robot's hand opens between its fingertips, in meters; the HSR's.
+    """
+
+    grasp_width_margin: float = 0.02
+    """
+    How much narrower than :attr:`hand_opening` an object is across the fingers to be
+    grasped, in meters, so the open fingers pass it without touching.
     """
 
     held_grasps: dict[IsGraspable, GraspCandidate] = field(default_factory=dict)
@@ -361,33 +393,40 @@ class ArmManipulation(Manipulation):
         taking_pose = self.compute_reaching_pose(
             target_pose=approach, distance=self.standing_distance
         )
-        [closest_grasp] = GraspsByCloseness(
-            graspable=picked_object, standing_position=taking_pose, number_of_grasps=1
-        )()
-        grasp = self.move_grasp_to_middle(grasp=closest_grasp)
+        widest_fitting_width = self.hand_opening - self.grasp_width_margin
+        fitting_grasps = [
+            grasp
+            for grasp in GraspsByCloseness(
+                graspable=picked_object,
+                standing_position=taking_pose,
+                number_of_grasps=None,
+            )()
+            if grasp.width_along_closing_axis <= widest_fitting_width
+        ]
+        if not fitting_grasps:
+            raise NoGraspFitsHand(
+                picked_object=picked_object, widest_fitting_width=widest_fitting_width
+            )
+        grasp = self.move_grasp_deeper(
+            grasp=self.move_grasp_to_middle(grasp=fitting_grasps[0])
+        )
         self.held_grasps[picked_object] = grasp
         return [
             MoveTorsoAction(torso_state=TorsoState.LOW),
             ParkArmsAction(arms=[arm]),
-            NavigateAction(planar_goal_pose=taking_pose),
-            self.allow_touching(
-                handled_object=picked_object,
-                steps=[
-                    MoveTorsoAction(torso_state=TorsoState.HIGH),
-                    PickUpAction(
-                        grasp_candidate=grasp,
-                        arm=arm,
-                        position_threshold=self.grasp_position_threshold,
-                    ),
-                    ParkArmsAction(arms=[arm]),
-                    NavigateAction(
-                        planar_goal_pose=self.compute_reaching_pose(
-                            target_pose=approach,
-                            distance=self.standing_distance
-                            + self.backing_away_distance,
-                        )
-                    ),
-                ],
+            self.create_drive(planar_goal_pose=taking_pose),
+            MoveTorsoAction(torso_state=TorsoState.HIGH),
+            PickUpAction(
+                grasp_candidate=grasp,
+                arm=arm,
+                position_threshold=self.grasp_position_threshold,
+            ),
+            ParkArmsAction(arms=[arm]),
+            self.create_drive(
+                planar_goal_pose=self.compute_reaching_pose(
+                    target_pose=approach,
+                    distance=self.standing_distance + self.backing_away_distance,
+                )
             ),
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]
@@ -406,27 +445,22 @@ class ArmManipulation(Manipulation):
             return self.create_shelving_steps(
                 held_object=held_object, target=target, grasp=grasp, arm=arm
             )
-        spot = self.compute_table_spot(support=target.support)
+        spot = self.compute_table_spot(support=target.support, held_object=held_object)
         if target.neighbour is not None:
             spot = spot.moved_beside(
                 neighbour=target.neighbour, spacing=self.neighbour_spacing
             )
         standing_pose = spot.compute_standing_pose(distance=self.standing_distance)
         return [
-            self.allow_touching(
-                handled_object=held_object,
-                steps=[
-                    NavigateAction(planar_goal_pose=standing_pose),
-                    MoveTorsoAction(torso_state=TorsoState.HIGH),
-                    PlaceAction(
-                        arm=arm,
-                        graspable=held_object,
-                        goal_pose=spot.compute_resting_pose(grasp=grasp),
-                    ),
-                ],
+            self.create_drive(planar_goal_pose=standing_pose),
+            MoveTorsoAction(torso_state=TorsoState.HIGH),
+            PlaceAction(
+                arm=arm,
+                graspable=held_object,
+                goal_pose=spot.compute_resting_pose(grasp=grasp),
             ),
             ParkArmsAction(arms=[arm]),
-            NavigateAction(
+            self.create_drive(
                 planar_goal_pose=spot.compute_standing_pose(
                     distance=self.standing_distance + self.backing_away_distance
                 )
@@ -473,21 +507,16 @@ class ArmManipulation(Manipulation):
             if scene_layer is layer
         ]
         return [
-            self.allow_touching(
-                handled_object=held_object,
-                steps=[
-                    NavigateAction(planar_goal_pose=lining_up_pose),
-                    NavigateAction(planar_goal_pose=standing_pose),
-                    MoveTorsoAction(torso_state=torso_state),
-                    PlaceAction(
-                        arm=arm,
-                        graspable=held_object,
-                        goal_pose=spot.compute_resting_pose(grasp=grasp),
-                    ),
-                ],
+            self.create_drive(planar_goal_pose=lining_up_pose),
+            self.create_drive(planar_goal_pose=standing_pose),
+            MoveTorsoAction(torso_state=torso_state),
+            PlaceAction(
+                arm=arm,
+                graspable=held_object,
+                goal_pose=spot.compute_resting_pose(grasp=grasp),
             ),
             ParkArmsAction(arms=[arm]),
-            NavigateAction(planar_goal_pose=lining_up_pose),
+            self.create_drive(planar_goal_pose=lining_up_pose),
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]
 
@@ -537,16 +566,9 @@ class ArmManipulation(Manipulation):
             world.root,
         )
         return [
-            self.allow_touching(
-                handled_object=held_object,
-                steps=[
-                    NavigateAction(planar_goal_pose=standing_pose),
-                    MoveTorsoAction(torso_state=TorsoState.HIGH),
-                    PlaceAction(
-                        arm=arm, graspable=held_object, goal_pose=dropping_pose
-                    ),
-                ],
-            ),
+            self.create_drive(planar_goal_pose=standing_pose),
+            MoveTorsoAction(torso_state=TorsoState.HIGH),
+            PlaceAction(arm=arm, graspable=held_object, goal_pose=dropping_pose),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]
@@ -576,25 +598,67 @@ class ArmManipulation(Manipulation):
             approach_direction=inward,
         )
 
-    def compute_table_spot(self, *, support: HasRootBody) -> SurfaceSpot:
+    def compute_table_spot(
+        self, *, support: HasRootBody, held_object: IsGraspable
+    ) -> SurfaceSpot:
         """
         :param support: The table the object is set down on.
-        :return: The point of the table's top nearest to the robot,
-            :attr:`table_edge_inset` in from the edge, reached from the robot.
+        :param held_object: The object that is set down.
+        :return: The free point of the table's top nearest to the robot, at least
+            :attr:`table_edge_inset` in from the edges and where the held object keeps
+            :attr:`table_spot_clearance` from every other object on the table, there
+            and on its straight way from the robot.
+        :raises NoFreeTableSpot: When no point of the table is free.
         """
         surface = support.root
         world = surface._world
         box = surface.collision.as_bounding_box_collection_in_frame(
             surface
         ).bounding_box()
+        footprint = held_object.root.collision.as_bounding_box_collection_in_frame(
+            held_object.root
+        ).bounding_box()
+        footprint_radius = np.hypot(footprint.width, footprint.depth) / 2
         robot_position = world.transform(
             self.robot.root.global_pose, surface
         ).position.to_np()[:2]
-        position = np.clip(
-            robot_position,
-            [box.min_x + self.table_edge_inset, box.min_y + self.table_edge_inset],
-            [box.max_x - self.table_edge_inset, box.max_y - self.table_edge_inset],
+        lowest = np.array([box.min_x, box.min_y]) + self.table_edge_inset
+        highest = np.array([box.max_x, box.max_y]) - self.table_edge_inset
+        grid = np.stack(
+            np.meshgrid(
+                *(
+                    np.append(np.arange(low, high, self.table_spot_search_step), high)
+                    for low, high in zip(lowest, highest)
+                )
+            ),
+            axis=-1,
+        ).reshape(-1, 2)
+        along_reach = np.linspace(0.0, 1.0, self.table_spot_reach_samples)
+        reach_points = grid[:, None] + along_reach[:, None] * (
+            robot_position - grid[:, None]
         )
+        on_table = np.all(
+            (reach_points >= [box.min_x, box.min_y])
+            & (reach_points <= [box.max_x, box.max_y]),
+            axis=-1,
+        )
+        reach_distances = np.where(
+            on_table,
+            self.measure_distance_to_objects_on(
+                surface=surface,
+                points=reach_points.reshape(-1, 2),
+                held_object=held_object,
+            ).reshape(on_table.shape),
+            np.inf,
+        )
+        free_points = grid[
+            reach_distances.min(axis=1) >= footprint_radius + self.table_spot_clearance
+        ]
+        if len(free_points) == 0:
+            raise NoFreeTableSpot(table=support)
+        position = free_points[
+            np.argmin(np.linalg.norm(free_points - robot_position, axis=1))
+        ]
         approach = position - robot_position
         return SurfaceSpot(
             surface=surface,
@@ -602,27 +666,67 @@ class ArmManipulation(Manipulation):
             approach_direction=approach / np.linalg.norm(approach),
         )
 
-    def allow_touching(
-        self, *, handled_object: IsGraspable, steps: list[StatechartNode]
-    ) -> Parallel:
+    @staticmethod
+    def measure_distance_to_objects_on(
+        *, surface: Body, points: np.ndarray, held_object: IsGraspable
+    ) -> np.ndarray:
         """
-        :param handled_object: The object the robot handles in ``steps``.
-        :param steps: The steps to run one after the other.
-        :return: A new step running ``steps`` while the robot may touch
-            ``handled_object``.
+        :param surface: The top of a table.
+        :param points: Points on ``surface``, one per row as x and y in its frame.
+        :param held_object: The object the robot holds, which is not counted.
+        :return: For each point, its horizontal distance to the nearest bounding box of
+            an object resting on ``surface``; infinite while nothing rests on it.
         """
-        return Parallel(
-            nodes=[
-                Sequence(nodes=steps),
-                UpdateTemporaryCollisionRules(
-                    temporary_rules=[
-                        AllowCollisionBetweenGroups(
-                            body_group_a=list(self.robot.bodies_with_collision),
-                            body_group_b=[handled_object.root],
-                        )
-                    ]
+        distances = np.full(len(points), np.inf)
+        for graspable in surface._world.get_semantic_annotations_by_type(IsGraspable):
+            if (
+                graspable is held_object
+                or not SupportedBy(supported=graspable.root, supporting=surface)()
+            ):
+                continue
+            box = graspable.root.collision.as_bounding_box_collection_in_frame(
+                surface
+            ).bounding_box()
+            outside = np.maximum(
+                np.maximum(
+                    np.array([box.min_x, box.min_y]) - points,
+                    points - np.array([box.max_x, box.max_y]),
                 ),
-            ]
+                0.0,
+            )
+            distances = np.minimum(distances, np.linalg.norm(outside, axis=1))
+        return distances
+
+    def create_drive(self, *, planar_goal_pose: Pose2D) -> NavigateAction:
+        """
+        :param planar_goal_pose: Where the robot's base drives to.
+        :return: A new drive there, arrived within :attr:`drive_threshold`.
+        """
+        return NavigateAction(
+            planar_goal_pose=planar_goal_pose, threshold=self.drive_threshold
+        )
+
+    def move_grasp_deeper(self, *, grasp: GraspCandidate) -> GraspCandidate:
+        """
+        :param grasp: A grasp of an upright object.
+        :return: The grasp moved, without turning, :attr:`grasp_depth` further along the
+            horizontal part of its approach; unmoved if it approaches straight down.
+        """
+        approach_x, approach_y = grasp.grasp_pose.to_np()[:2, 0]
+        horizontal_length = float(np.hypot(approach_x, approach_y))
+        if np.isclose(horizontal_length, 0.0):
+            return grasp
+        body = grasp.graspable.root
+        return GraspCandidate(
+            graspable=grasp.graspable,
+            grasp_pose=(
+                HomogeneousTransformationMatrix.from_xyz_rpy(
+                    x=self.grasp_depth * approach_x / horizontal_length,
+                    y=self.grasp_depth * approach_y / horizontal_length,
+                    reference_frame=body,
+                )
+                @ grasp.grasp_pose.homogeneous_matrix
+            ).pose,
         )
 
     @staticmethod

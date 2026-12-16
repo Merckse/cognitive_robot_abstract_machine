@@ -25,6 +25,9 @@ from cramph.composites import Sequence
 from cramph.statechart import Statechart
 from krrood.patterns.called_positionally import called_positionally
 from krrood_spatial_math.spatial_types import Pose
+from semantic_digital_twin.collision_checking.collision_rules import (
+    AllowCollisionBetweenGroups,
+)
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from typing_extensions import TYPE_CHECKING
 
@@ -185,9 +188,21 @@ class PickAndPlaceDemonstration(HasKitchenScene, NavigationDemonstration):
     What the robot does with the dishwasher tab once the dishwasher is open.
     """
 
+    fetches_dishwasher_tab: bool = True
+    """
+    Whether the robot asks for the dishwasher to be opened and carries out
+    :attr:`dishwasher_tab_transport` after :attr:`transports`.
+    """
+
     dishwasher_opening_time: timedelta = timedelta(seconds=10)
     """
     How long the robot waits for somebody to open the dishwasher after asking for it.
+    """
+
+    drive_threshold: float = 0.1
+    """
+    How far the base may be from a pose it drives to, and from each waypoint on its way
+    there, in meters and in radians, to count as arrived.
     """
 
     look_height_above_surface: float = 0.1
@@ -219,7 +234,9 @@ class PickAndPlaceDemonstration(HasKitchenScene, NavigationDemonstration):
         :return: How the robot picks up and places objects.
         """
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
-        return ArmManipulation(robot=robot, scene=self.scene)
+        return ArmManipulation(
+            robot=robot, scene=self.scene, drive_threshold=self.drive_threshold
+        )
 
     # %% the plan
 
@@ -242,8 +259,9 @@ class PickAndPlaceDemonstration(HasKitchenScene, NavigationDemonstration):
     def perform_plan(self, world: World) -> None:
         """
         Does what :meth:`~coraplex.demonstrations.RobotDemonstration.perform_plan` does,
-        then carries out :attr:`transports`, asks for the dishwasher to be opened and
-        carries out :attr:`dishwasher_tab_transport`.
+        then carries out :attr:`transports` and, if :attr:`fetches_dishwasher_tab`,
+        asks for the dishwasher to be opened and carries out
+        :attr:`dishwasher_tab_transport`.
         """
         super().perform_plan(world)
         run = PlanRun(
@@ -254,6 +272,8 @@ class PickAndPlaceDemonstration(HasKitchenScene, NavigationDemonstration):
         )
         for transport in self.transports:
             run.transport_object(transport=transport)
+        if not self.fetches_dishwasher_tab:
+            return
         run.ask_to_open_dishwasher()
         run.transport_object(transport=self.dishwasher_tab_transport)
 
@@ -309,6 +329,15 @@ class PlanRun:
     The objects the robot saw on each surface the first time it looked at it.
     """
 
+    touching_allowances: dict[ChallengeObject, AllowCollisionBetweenGroups] = field(
+        default_factory=dict
+    )
+    """
+    The rule letting the whole robot touch each object it holds, from picking it up
+    until it is set down; physics never counts a held object as held, so avoiding the
+    one in the hand would push the hand away from it.
+    """
+
     @property
     def arm(self) -> Arm:
         """
@@ -355,7 +384,7 @@ class PlanRun:
     ) -> None:
         """
         Says ``sentence`` and sets the held object down, next to its neighbour if that
-        stands on ``support``.
+        stands on ``support``; the robot avoids touching the object again from then on.
 
         :param transport: The object the robot holds, the robot standing at its
             destination.
@@ -384,10 +413,14 @@ class PlanRun:
             ]
         )
         self.object_supports[transport.transported_object] = support
+        allowance = self.touching_allowances.pop(transport.transported_object)
+        with self.world.modify_world():
+            self.world.collision_manager.ignore_collision_rules.remove(allowance)
 
     def pick_up_object(self, *, transport: ObjectTransport) -> bool:
         """
-        Picks the object up if the robot sees it, and says whether it does.
+        Picks the object up if the robot sees it, and says whether it does; the robot
+        may touch the object from then on until it is set down.
 
         :param transport: The object and where it stands.
         :return: Whether the robot saw the object and picked it up.
@@ -403,6 +436,20 @@ class PlanRun:
         if not is_seen:
             self.run_steps(steps=[talking])
             return False
+        [robot] = self.world.get_semantic_annotations_by_type(
+            self.demonstration.used_robot
+        )
+        allowance = AllowCollisionBetweenGroups(
+            body_group_a=robot.bodies_with_collision,
+            body_group_b=[
+                self.world.get_semantic_annotation_by_name(
+                    transport.transported_object
+                ).root
+            ],
+        )
+        self.touching_allowances[transport.transported_object] = allowance
+        with self.world.modify_world():
+            self.world.collision_manager.add_ignore_collision_rule(allowance)
         self.run_steps(
             steps=[
                 talking,
@@ -517,6 +564,7 @@ class PlanRun:
                         world=self.world
                     ),
                     obstacle_clearance=self.demonstration.obstacle_clearance,
+                    threshold=self.demonstration.drive_threshold,
                 ),
             ]
         )

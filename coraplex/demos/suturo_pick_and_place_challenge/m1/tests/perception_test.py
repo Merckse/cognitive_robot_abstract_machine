@@ -128,7 +128,7 @@ def kitchen() -> Iterator[Kitchen]:
     :return: The kitchen of milestone 1, built once for all tests of this module.
     """
     demonstration = PickAndPlaceDemonstration(
-        executor_type=KinematicallySimulatedPlanExecutor, is_silent=True
+        executor_type=KinematicallySimulatedPlanExecutor
     )
     world = demonstration.acquire_world()
     [robot] = world.get_semantic_annotations_by_type(demonstration.used_robot)

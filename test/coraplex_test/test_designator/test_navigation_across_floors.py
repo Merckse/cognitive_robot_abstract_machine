@@ -106,3 +106,55 @@ def test_path_leads_around_an_obstacle_on_the_straight_line(kitchen_lab):
         np.linalg.norm(outside, axis=1).min()
         >= robot.mobile_base.base_radius + 0.05 - 1e-3
     )
+
+
+# %% starting close to an obstacle
+
+
+def spawn_box_ahead_of_robot(*, world: World, distance: float) -> float:
+    """
+    Puts a tall box in front of the HSR, ``distance`` away from its center.
+
+    :param world: The kitchen lab with the HSR.
+    :param distance: How far the center of the base is from the box, along x.
+    :return: The side length of the box.
+    """
+    [robot] = world.get_semantic_annotations_by_type(HSRB)
+    side_length = 0.3
+    start = robot.root.global_pose.position.to_np()[:2]
+    BodySpecification.box(
+        "obstacle_at_start",
+        Scale(side_length, side_length, 1.0),
+        Color(hue=0.0, saturation=1.0, value=1.0),
+    ).spawn(
+        world,
+        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
+            start[0] + distance + side_length / 2, start[1], 0.5
+        ),
+    )
+    return side_length
+
+
+def test_drive_leaves_an_obstacle_closer_than_the_clearance(kitchen_lab):
+    """
+    A base that starts between its radius and the clearance from a box drives away from
+    it and to the goal, without touching the box.
+    """
+    [robot] = kitchen_lab.get_semantic_annotations_by_type(HSRB)
+    base_radius = robot.mobile_base.base_radius
+    side_length = spawn_box_ahead_of_robot(
+        world=kitchen_lab, distance=base_radius + 0.03
+    )
+    box_center = robot.root.global_pose.position.to_np()[:2] + [
+        base_radius + 0.03 + side_length / 2,
+        0.0,
+    ]
+
+    positions = planned_positions(kitchen_lab)
+
+    samples = np.concatenate(
+        [np.linspace(start, end, 200) for start, end in zip(positions, positions[1:])]
+    )
+    outside = np.maximum(np.abs(samples - box_center) - side_length / 2, 0)
+    assert positions[-1] == pytest.approx([3.7, 3.2], abs=0.01)
+    assert outside.max(axis=1).min() >= base_radius - 1e-3

@@ -15,7 +15,10 @@ from typing_extensions import TYPE_CHECKING
 
 from coraplex.demonstrations import RobotDemonstration
 from coraplex.plans.context_extensions import RobotAccess
-from coraplex.plans.executors import PhysicallySimulatedPlanExecutor, RealRobotPlanExecutor
+from coraplex.plans.executors import (
+    PhysicallySimulatedPlanExecutor,
+    RealRobotPlanExecutor,
+)
 from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkArmsAction
 from cramph.composites import Sequence
 from cramph.statechart import Statechart

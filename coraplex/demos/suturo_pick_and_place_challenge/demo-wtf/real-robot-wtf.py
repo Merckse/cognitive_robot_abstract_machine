@@ -1,13 +1,11 @@
 """
-A quick check of the real HSR's body: it turns on the spot to localize, drives a little
-forward, looks left and right, moves its torso high and moves each arm joint while it is
-up, opens and closes its gripper, says a sentence, and goes back to its start
-configuration.
+A quick check of the real HSR's body: it drives a little forward, looks left and right,
+moves its torso high and moves each arm joint while it is up, opens and closes its
+gripper, says a sentence, and goes back to its start configuration.
 
-Run it from this folder, with the demo folder on the path for :mod:`hsr_gripper` and
-:mod:`speech`::
+Run it from this folder::
 
-    PYTHONPATH=..:$PYTHONPATH python real-robot-wtf.py
+    python real-robot-wtf.py
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ from typing_extensions import TYPE_CHECKING
 from coraplex.demonstrations import RobotDemonstration
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.robot_plans.actions.core.navigation import (
-    LocalizeAction,
     LookAtAction,
     NavigateAction,
 )
@@ -31,7 +28,6 @@ from coraplex.robot_plans.actions.core.robot_body import (
 )
 from cramph.composites import Sequence
 from cramph.statechart import Statechart
-from demos.suturo_pick_and_place_challenge.speech.say_action import SayAction
 from giskardpy.motion_statechart.tasks.joint_tasks import JointPositionList
 from krrood_spatial_math.spatial_types import (
     HomogeneousTransformationMatrix,
@@ -61,13 +57,15 @@ from semantic_digital_twin.world_description.connections import (
     ActiveConnection1DOF,
 )
 
+from say_action import SayAction
+
 # %% the demonstration
 
 
 @dataclass(kw_only=True)
 class RealRobotBodyCheckDemonstration(RobotDemonstration):
     """
-    The HSR looks straight ahead, turns on the spot to localize, drives
+    The HSR looks straight ahead, drives
     :attr:`driving_distance` forward, looks :attr:`look_angle` to the left and to the
     right, raises its torso and moves each arm joint by :attr:`arm_joint_offset` and
     back, lowers its torso, opens and closes its gripper, says :attr:`test_sentence`,
@@ -163,7 +161,6 @@ class RealRobotBodyCheckDemonstration(RobotDemonstration):
                     self.create_look_ahead_step(robot=robot),
                     MoveTorsoAction(torso_state=TorsoState.LOW),
                     ParkArmsAction(arms=robot.all_arms),
-                    LocalizeAction(threshold=0.05, sweep_count=1),
                     NavigateAction(
                         planar_goal_pose=self.compute_driving_goal(robot=robot)
                     ),

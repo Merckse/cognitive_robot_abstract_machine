@@ -18,7 +18,8 @@ from robokudo.analysis_engine import AnalysisEngineInterface
 from robokudo.annotators.collection_reader import CollectionReaderAnnotator
 from robokudo.annotators.foundation_pose import (
     FoundationPoseAnnotator,
-    ObjectClassMesh, EstimateAllObjects,
+    ObjectClassMesh,
+    EstimateAllObjects,
 )
 from robokudo.annotators.foundation_pose_estimator import FoundationPoseEstimator
 from robokudo.annotators.image_preprocessor import ImagePreprocessorAnnotator
@@ -58,7 +59,7 @@ class TexturedObject(StrEnum):
         :raises OSError: If ``iai_objects`` or the mesh is not installed.
         """
         return FileLoader.get_path_to_file_in_ros_package(
-            ros_pkg_name="iai_objects",
+            ros_package_name="iai_objects",
             relative_path=f"objects/{self.value}/textured.obj",
         )
 
@@ -78,14 +79,15 @@ class TexturedObject(StrEnum):
 class AnalysisEngine(AnalysisEngineInterface):
     """
     Detects the textured objects of ``iai_objects`` with the YOLO model of
-    ``robokudo_suturo``, segments them with Segment Anything and estimates and tracks their 6D pose with FoundationPose.
+    ``robokudo_suturo``, segments them with Segment Anything and estimates and tracks
+    their 6D pose with FoundationPose.
     """
 
     def name(self) -> str:
         return "foundation_pose_demo"
 
     def implementation(self) -> Pipeline:
-        detection_descriptor = YoloAnnotator.Descriptor()
+        detection_descriptor = YoloAnnotator.descriptor_type()
         detection_descriptor.parameters.ros_package_name = "robokudo_suturo"
         detection_descriptor.parameters.weights_path = (
             "weights/ultimate_model_v11_1.26.4.pt"
@@ -96,7 +98,7 @@ class AnalysisEngine(AnalysisEngineInterface):
         detection_descriptor.parameters.threshold = 0.6
         detection_descriptor.parameters.precision_mode = True
 
-        pose_descriptor = FoundationPoseAnnotator.Descriptor()
+        pose_descriptor = FoundationPoseAnnotator.descriptor_type()
         pose_descriptor.parameters.class_meshes = [
             textured_object.class_mesh for textured_object in TexturedObject
         ]
@@ -109,10 +111,10 @@ class AnalysisEngine(AnalysisEngineInterface):
                 pipeline_init(),
                 CollectionReaderAnnotator(
                     descriptor=CollectionReaderDescriptorFactory.create_descriptor(
-                        "hsr_ros2"
+                        camera="hsr_ros2"
                     )
                 ),
-                ImagePreprocessorAnnotator("ImagePreprocessor"),
+                ImagePreprocessorAnnotator(name="ImagePreprocessor"),
                 YoloAnnotator(descriptor=detection_descriptor),
                 FoundationPoseAnnotator(
                     pose_estimator=FoundationPoseEstimator(),

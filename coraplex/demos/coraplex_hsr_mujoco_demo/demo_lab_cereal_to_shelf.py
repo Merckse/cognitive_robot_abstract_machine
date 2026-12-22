@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -29,12 +28,11 @@ from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkAr
 from cramph.composites import Sequence
 from cramph.statechart import Statechart
 from krrood.entity_query_language.factories import a, variable
-from krrood.patterns.path_enumeration import PathEnumeration
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Pose,
-    Pose2D,
+    HomogeneousTransformationMatrix3Dimensional,
+    Pose3Dimensional,
 )
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.collision_checking.collision_rules import (
     AllowCollisionBetweenGroups,
@@ -82,22 +80,17 @@ if TYPE_CHECKING:
 # %% the scene
 
 
-class SceneFile(PathEnumeration):
+class SceneFile(StrEnum):
     """
-    The files the objects of the scene are built from, under the coraplex resources.
+    The meshes the objects of the scene are built from, in the ``iai_objects`` ROS package.
     """
 
-    CEREAL = (
-        Path(__file__).resolve().parents[2]
-        / "resources"
-        / "objects"
-        / "breakfast_cereal.stl"
-    )
+    CEREAL = "package://iai_objects/objects/breakfast_cereal.stl"
     """
     The mesh of the cereal box.
     """
 
-    MILK = Path(__file__).resolve().parents[2] / "resources" / "objects" / "milk.stl"
+    MILK = "package://iai_objects/objects/milk.stl"
     """
     The mesh of the milk carton.
     """
@@ -130,7 +123,7 @@ class SceneBody(StrEnum):
     """
 
 
-@dataclass
+@dataclass(kw_only=True)
 class SpotOnSurface:
     """
     A spot on the top of a horizontal surface where an object stands upright, in the
@@ -152,20 +145,20 @@ class SpotOnSurface:
     Which way the object faces, about the z axis of the surface's body.
     """
 
-    def compute_resting_pose(self, surface: Body, body: Body) -> Pose:
+    def compute_resting_pose(self, *, surface: Body, body: Body) -> Pose3Dimensional:
         """
         :param surface: The body whose top the object stands on.
         :param body: The body of the object.
         :return: The pose of ``body`` in the frame of ``surface`` at which its lowest
             point rests on the top of ``surface``.
         """
-        surface_box = surface.collision.as_bounding_box_collection_in_frame(
-            surface
+        surface_box = surface.collision.bounding_box_collection_in_frame(
+            reference_frame=surface
         ).bounding_box()
-        body_box = body.collision.as_bounding_box_collection_in_frame(
-            body
+        body_box = body.collision.bounding_box_collection_in_frame(
+            reference_frame=body
         ).bounding_box()
-        return Pose.from_xyz_rpy(
+        return Pose3Dimensional.from_xyz_rpy(
             x=self.x,
             y=self.y,
             z=surface_box.max_z - body_box.min_z,
@@ -174,7 +167,7 @@ class SpotOnSurface:
         )
 
     def spawn_object(
-        self, specification: SemanticAnnotationWithRootSpecification, surface: Body
+        self, *, specification: SemanticAnnotationWithRootSpecification, surface: Body
     ) -> HasRootBody:
         """
         :param specification: The object to spawn, its root free to move.
@@ -183,18 +176,23 @@ class SpotOnSurface:
             contacts a gripper holds it by.
         """
         world = surface._world
-        standing_object = specification.spawn(world)
-        ContactParameters.create_for_grasped_object().apply_to([standing_object.root])
+        standing_object = specification.spawn(world=world)
+        ContactParameters.create_for_grasped_object().apply_to(
+            bodies=[standing_object.root]
+        )
         standing_object.root.parent_connection.origin = world.transform(
-            self.compute_resting_pose(surface, standing_object.root), world.root
-        ).homogeneous_matrix
+            spatial_object=self.compute_resting_pose(
+                surface=surface, body=standing_object.root
+            ),
+            target_frame=world.root,
+        ).to_coordinate_change()
         return standing_object
 
 
 # %% the outline of a body on a surface
 
 
-@dataclass
+@dataclass(kw_only=True)
 class Extent:
     """
     The stretch something covers along one horizontal direction.
@@ -210,7 +208,7 @@ class Extent:
     The largest distance it reaches along the direction, in meters.
     """
 
-    def overlaps(self, other: Extent, clearance: float) -> bool:
+    def overlaps(self, *, other: Extent, clearance: float) -> bool:
         """
         :param other: Another stretch along the same direction.
         :param clearance: How far this stretch is widened on both sides, in meters.
@@ -222,7 +220,7 @@ class Extent:
         )
 
 
-@dataclass
+@dataclass(kw_only=True)
 class Footprint:
     """
     The outline of a body seen from above: the corners of its bounding box, in the frame
@@ -235,7 +233,7 @@ class Footprint:
     """
 
     @classmethod
-    def from_bounding_box(cls, box: VolumetricBoundingBox) -> Footprint:
+    def from_bounding_box(cls, *, box: VolumetricBoundingBox) -> Footprint:
         """
         :param box: A bounding box, in the frame the footprint is given in.
         :return: The outline of ``box`` seen from above.
@@ -252,7 +250,9 @@ class Footprint:
             )
         )
 
-    def turned_and_moved(self, yaw: float, position: NDArray[np.float64]) -> Footprint:
+    def turned_and_moved(
+        self, *, yaw: float, position: NDArray[np.float64]
+    ) -> Footprint:
         """
         :param yaw: How far the outline is turned about its origin.
         :param position: Where the origin of the outline is put.
@@ -260,10 +260,10 @@ class Footprint:
         """
         cosine, sine = np.cos(yaw), np.sin(yaw)
         rotation = np.array([[cosine, -sine], [sine, cosine]])
-        return Footprint(self.corners @ rotation.T + position)
+        return Footprint(corners=self.corners @ rotation.T + position)
 
     def projected_extent(
-        self, direction: NDArray[np.float64], origin: NDArray[np.float64]
+        self, *, direction: NDArray[np.float64], origin: NDArray[np.float64]
     ) -> Extent:
         """
         :param direction: A horizontal unit vector.
@@ -273,7 +273,7 @@ class Footprint:
         distances = (self.corners - origin) @ direction
         return Extent(nearest=float(distances.min()), farthest=float(distances.max()))
 
-    def is_contained_in(self, box: VolumetricBoundingBox) -> bool:
+    def is_contained_in(self, *, box: VolumetricBoundingBox) -> bool:
         """
         :param box: A bounding box in the frame of this outline.
         :return: Whether every corner of this outline lies over ``box``.
@@ -317,7 +317,9 @@ class LayerFront:
         The bounding box of the layer's supporting surface, in its own frame.
         """
         surface = self.layer.supporting_surface
-        return surface.area.as_bounding_box_collection_in_frame(surface).bounding_box()
+        return surface.area.bounding_box_collection_in_frame(
+            reference_frame=surface
+        ).bounding_box()
 
     @property
     def inward_direction(self) -> NDArray[np.float64]:
@@ -326,7 +328,8 @@ class LayerFront:
         """
         world = self.layer._world
         opening = world.transform(
-            self.cabinet.hole_direction, self.layer.supporting_surface
+            spatial_object=self.cabinet.hole_direction,
+            target_frame=self.layer.supporting_surface,
         ).to_np()[:2]
         return -opening / np.linalg.norm(opening)
 
@@ -345,12 +348,12 @@ class LayerFront:
         """
         box = self.surface_box
         center = np.array([(box.min_x + box.max_x) / 2, (box.min_y + box.max_y) / 2])
-        depth = Footprint.from_bounding_box(box).projected_extent(
-            self.inward_direction, center
+        depth = Footprint.from_bounding_box(box=box).projected_extent(
+            direction=self.inward_direction, origin=center
         )
         return center + depth.nearest * self.inward_direction
 
-    def compute_standing_pose(self, *, distance: float) -> Pose2D:
+    def compute_standing_pose(self, *, distance: float) -> Pose2Dimensional:
         """
         :param distance: How far the robot's base stands before the front edge, in
             meters.
@@ -361,15 +364,15 @@ class LayerFront:
         world = surface._world
         x, y = self.middle - distance * self.inward_direction
         inward_x, inward_y = self.inward_direction
-        return Pose2D.from_pose(
-            world.transform(
-                Pose.from_xyz_rpy(
+        return Pose2Dimensional.from_pose(
+            pose=world.transform(
+                spatial_object=Pose3Dimensional.from_xyz_rpy(
                     x=x,
                     y=y,
                     yaw=float(np.arctan2(inward_y, inward_x)),
                     reference_frame=surface,
                 ),
-                world.root,
+                target_frame=world.root,
             )
         )
 
@@ -377,7 +380,7 @@ class LayerFront:
 # %% the way a hand holds an object
 
 
-@dataclass
+@dataclass(kw_only=True)
 class GraspApproach:
     """
     The direction a grasp approaches the object it is on, seen from above.
@@ -388,7 +391,7 @@ class GraspApproach:
     The grasp the object is held by.
     """
 
-    def compute_object_yaw(self, approach_yaw: float) -> float:
+    def compute_object_yaw(self, *, approach_yaw: float) -> float:
         """
         :param approach_yaw: The way the hand is to point, about the vertical.
         :return: How the object is turned about the vertical, in the frame of
@@ -402,7 +405,7 @@ class GraspApproach:
 
 
 @dataclass(kw_only=True)
-class PlacePosesOnShelfLayer(Iterable[Pose]):
+class PlacePosesOnShelfLayer(Iterable[Pose3Dimensional]):
     """
     The poses at which a held object can be set down on a shelf layer: on free space of
     the layer and wholly on it, turned so that the hand holding it points into the
@@ -432,7 +435,7 @@ class PlacePosesOnShelfLayer(Iterable[Pose]):
     How many points of the layer's free surface are sampled at most.
     """
 
-    def __iter__(self) -> Iterator[Pose]:
+    def __iter__(self) -> Iterator[Pose3Dimensional]:
         """
         :return: The place poses, the one nearest the middle of the front edge first.
 
@@ -444,15 +447,15 @@ class PlacePosesOnShelfLayer(Iterable[Pose]):
         surface = layer.supporting_surface
         world = surface._world
         held_body = self.grasp.graspable.root
-        held_box = held_body.collision.as_bounding_box_collection_in_frame(
-            held_body
+        held_box = held_body.collision.bounding_box_collection_in_frame(
+            reference_frame=held_body
         ).bounding_box()
-        held_footprint = Footprint.from_bounding_box(held_box)
+        held_footprint = Footprint.from_bounding_box(box=held_box)
         yaw = self.held_object_yaw
         occupants = [
             Footprint.from_bounding_box(
-                occupant.root.collision.as_bounding_box_collection_in_frame(
-                    surface
+                box=occupant.root.collision.bounding_box_collection_in_frame(
+                    reference_frame=surface
                 ).bounding_box()
             )
             for occupant in layer.objects
@@ -465,20 +468,20 @@ class PlacePosesOnShelfLayer(Iterable[Pose]):
             key=lambda position: float(np.linalg.norm(position - self.front.middle)),
         )
         for position in positions:
-            footprint = held_footprint.turned_and_moved(yaw, position)
+            footprint = held_footprint.turned_and_moved(yaw=yaw, position=position)
             if not footprint.is_contained_in(
-                self.front.surface_box
-            ) or self.is_way_in_blocked(footprint, occupants):
+                box=self.front.surface_box
+            ) or self.is_way_in_blocked(footprint=footprint, occupants=occupants):
                 continue
             yield world.transform(
-                Pose.from_xyz_rpy(
+                spatial_object=Pose3Dimensional.from_xyz_rpy(
                     x=position[0],
                     y=position[1],
                     z=self.front.surface_box.max_z - held_box.min_z,
                     yaw=yaw,
                     reference_frame=surface,
                 ),
-                world.root,
+                target_frame=world.root,
             )
 
     @property
@@ -488,12 +491,12 @@ class PlacePosesOnShelfLayer(Iterable[Pose]):
         for the hand holding it by :attr:`grasp` to point into the cabinet.
         """
         inward_x, inward_y = self.front.inward_direction
-        return GraspApproach(self.grasp).compute_object_yaw(
-            float(np.arctan2(inward_y, inward_x))
+        return GraspApproach(grasp=self.grasp).compute_object_yaw(
+            approach_yaw=float(np.arctan2(inward_y, inward_x))
         )
 
     def is_way_in_blocked(
-        self, footprint: Footprint, occupants: list[Footprint]
+        self, *, footprint: Footprint, occupants: list[Footprint]
     ) -> bool:
         """
         :param footprint: Where the object would stand on the layer.
@@ -502,14 +505,22 @@ class PlacePosesOnShelfLayer(Iterable[Pose]):
             within :attr:`finger_clearance` of the way the object is carried in.
         """
         middle = self.front.middle
-        sideways = footprint.projected_extent(self.front.sideways_direction, middle)
-        depth = footprint.projected_extent(self.front.inward_direction, middle)
+        sideways = footprint.projected_extent(
+            direction=self.front.sideways_direction, origin=middle
+        )
+        depth = footprint.projected_extent(
+            direction=self.front.inward_direction, origin=middle
+        )
         return any(
             sideways.overlaps(
-                occupant.projected_extent(self.front.sideways_direction, middle),
-                self.finger_clearance,
+                other=occupant.projected_extent(
+                    direction=self.front.sideways_direction, origin=middle
+                ),
+                clearance=self.finger_clearance,
             )
-            and occupant.projected_extent(self.front.inward_direction, middle).nearest
+            and occupant.projected_extent(
+                direction=self.front.inward_direction, origin=middle
+            ).nearest
             < depth.nearest
             for occupant in occupants
         )
@@ -553,9 +564,11 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
     as wide open as :meth:`populate_scene` leaves them.
     """
 
-    robot_start: HomogeneousTransformationMatrix = field(
-        default_factory=lambda: HomogeneousTransformationMatrix.from_xyz_rpy(
-            x=3.5, y=4.0, yaw=np.pi / 2
+    robot_start: HomogeneousTransformationMatrix3Dimensional = field(
+        default_factory=lambda: (
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=3.5, y=4.0, yaw=np.pi / 2
+            )
         )
     )
     """
@@ -636,61 +649,65 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         self.merge_scene(world=world)
         free_bodies = [
             connection.child
-            for connection in world.get_connections_by_type(Connection6DoF)
+            for connection in world.get_connections_by_type(
+                connection_type=Connection6DoF
+            )
             if connection.parent is not world.root
         ]
         with world.modify_world():
             for free_body in free_bodies:
-                world.move_branch(free_body, world.root)
-        self.robot_specification().spawn(world)
+                world.move_branch(branch_root=free_body, new_parent=world.root)
+        self.robot_specification().spawn(world=world)
         return world
 
-    def is_scene_populated(self, world: World) -> bool:
-        return world.is_kinematic_structure_entity_in_world_by_name(SceneBody.CEREAL)
+    def is_scene_populated(self, *, world: World) -> bool:
+        return world.is_kinematic_structure_entity_in_world_by_name(
+            name=SceneBody.CEREAL
+        )
 
-    def populate_scene(self, world: World) -> None:
+    def populate_scene(self, *, world: World) -> None:
         """
         Stand the cereal on the dining table, open the cupboard's doors wide, and stand
         the milk on the target layer, both free to be picked up, see
         :meth:`RobotDemonstration.populate_scene`.
         """
-        table = world.get_semantic_annotation_by_name(SceneBody.DINING_TABLE).root
+        table = world.get_semantic_annotation_by_name(name=SceneBody.DINING_TABLE).root
         self.cereal_start.spawn_object(
-            Cereal.get_annotation_specification(
+            specification=Cereal.get_annotation_specification(
                 name=SceneBody.CEREAL,
                 root_specification=BodySpecification.mesh(
-                    SceneBody.CEREAL,
-                    str(SceneFile.CEREAL),
+                    name=SceneBody.CEREAL,
+                    filename=SceneFile.CEREAL,
                     connection_specification=Connection6DoFSpecification(),
                 ),
             ),
-            table,
+            surface=table,
         )
-        cupboard = world.get_semantic_annotation_by_name(SceneBody.CUPBOARD)
+        cupboard = world.get_semantic_annotation_by_name(name=SceneBody.CUPBOARD)
         for door in cupboard.doors:
             # The kitchen builds its doors closed, at zero.
             limits = door.movable_joint.dof.limits
             door.movable_joint.position = max(
                 limits.lower.position, limits.upper.position, key=abs
             )
-        layer = self.find_target_layer(cupboard)
+        layer = self.find_target_layer(cabinet=cupboard)
         with world.modify_world():
             layer.calculate_supporting_surface()
         if self.milk_on_layer is None:
             return
         milk = self.milk_on_layer.spawn_object(
-            Milk.get_annotation_specification(
+            specification=Milk.get_annotation_specification(
                 name=SceneBody.MILK,
                 root_specification=BodySpecification.mesh(
-                    SceneBody.MILK,
-                    str(SceneFile.MILK),
+                    name=SceneBody.MILK,
+                    filename=SceneFile.MILK,
                     connection_specification=Connection6DoFSpecification(),
                 ),
             ),
-            layer.root,
+            surface=layer.root,
         )
         with world.modify_world():
-            layer.add_object(milk)
+            layer.add_object(stored_object=milk)
 
     def acquire_world(self) -> World:
         """
@@ -700,29 +717,35 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         and the whole HSR may touch the kitchen's floors.
         """
         world = super().acquire_world()
-        [robot] = world.get_semantic_annotations_by_type(self.used_robot)
+        [robot] = world.get_semantic_annotations_by_type(
+            semantic_annotation_type=self.used_robot
+        )
         with world.modify_world():
             world.collision_manager.add_ignore_collision_rule(
-                AllowCollisionBetweenGroups(
+                rule=AllowCollisionBetweenGroups(
                     body_group_a=robot.bodies_with_collision,
                     body_group_b=[
                         food.root
-                        for food in world.get_semantic_annotations_by_type(Food)
+                        for food in world.get_semantic_annotations_by_type(
+                            semantic_annotation_type=Food
+                        )
                     ],
                 )
             )
             world.collision_manager.add_ignore_collision_rule(
-                AllowCollisionBetweenGroups(
+                rule=AllowCollisionBetweenGroups(
                     body_group_a=robot.bodies_with_collision,
                     body_group_b=[
                         floor.root
-                        for floor in world.get_semantic_annotations_by_type(Floor)
+                        for floor in world.get_semantic_annotations_by_type(
+                            semantic_annotation_type=Floor
+                        )
                     ],
                 )
             )
         return world
 
-    def build_simulation(self, world: World) -> MujocoSim:
+    def build_simulation(self, *, world: World) -> MujocoSim:
         """
         Build the physics of :meth:`RobotDemonstration.build_simulation` with the contacts
         of :attr:`friction_cone` and :attr:`impedance_ratio`.
@@ -734,14 +757,16 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
             impratio=self.impedance_ratio,
         )
 
-    def build_context_extensions(self, world: World) -> list[ContextExtension]:
+    def build_context_extensions(self, *, world: World) -> list[ContextExtension]:
         return [
             RobotAccess(
-                robot=world.get_semantic_annotations_by_type(self.used_robot)[0]
+                robot=world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=self.used_robot
+                )[0]
             )
         ]
 
-    def build_statechart(self, context: StatechartContext) -> Statechart:
+    def build_statechart(self, *, context: StatechartContext) -> Statechart:
         """
         Run the steps of :meth:`create_steps` one after the other, see
         :meth:`RobotDemonstration.build_statechart`.
@@ -763,17 +788,19 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         return [
             ParkArmsAction(arms=[arm]),
             *self.create_cereal_shelving_steps(
-                world=world, front=self.find_layer_front(world), arm=arm
+                world=world, front=self.find_layer_front(world=world), arm=arm
             ),
         ]
 
-    def find_layer_front(self, world: World) -> LayerFront:
+    def find_layer_front(self, *, world: World) -> LayerFront:
         """
         :param world: The world the plan is built in.
         :return: The front of the cupboard's layer at :attr:`target_layer_index`.
         """
-        cupboard = world.get_semantic_annotation_by_name(SceneBody.CUPBOARD)
-        return LayerFront(layer=self.find_target_layer(cupboard), cabinet=cupboard)
+        cupboard = world.get_semantic_annotation_by_name(name=SceneBody.CUPBOARD)
+        return LayerFront(
+            layer=self.find_target_layer(cabinet=cupboard), cabinet=cupboard
+        )
 
     def create_cereal_shelving_steps(
         self, *, world: World, front: LayerFront, arm: Arm
@@ -787,7 +814,7 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
             :class:`PlacePosesOnShelfLayer` that succeeds, and backing away from the
             cupboard.
         """
-        cereal = world.get_semantic_annotation_by_name(SceneBody.CEREAL)
+        cereal = world.get_semantic_annotation_by_name(name=SceneBody.CEREAL)
         taking_pose = self.compute_reaching_pose(target_pose=cereal.root.global_pose)
         [grasp] = GraspsByCloseness(
             graspable=cereal, standing_position=taking_pose, number_of_grasps=1
@@ -807,7 +834,7 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
                 arm=arm,
                 graspable=cereal,
                 goal_pose=variable(
-                    Pose,
+                    Pose3Dimensional,
                     domain=PlacePosesOnShelfLayer(front=front, grasp=grasp),
                 ),
             ),
@@ -816,7 +843,7 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
         ]
 
     def create_taking_steps(
-        self, *, standing_pose: Pose2D, grasp: GraspCandidate, arm: Arm
+        self, *, standing_pose: Pose2Dimensional, grasp: GraspCandidate, arm: Arm
     ) -> list[StatechartNode]:
         """
         :param standing_pose: Where the robot's base stands at the table.
@@ -833,29 +860,31 @@ class LabCerealShelvingDemonstration(RobotDemonstration):
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]
 
-    def find_target_layer(self, cabinet: Cabinet) -> ShelfLayer:
+    def find_target_layer(self, *, cabinet: Cabinet) -> ShelfLayer:
         """
         :param cabinet: The cabinet whose layers are searched.
         :return: The layer of ``cabinet`` at :attr:`target_layer_index`, the layers
             ordered from the bottom up.
         """
         layers = sorted(
-            cabinet.get_objects_of_type(ShelfLayer),
+            cabinet.get_objects_of_type(object_type=ShelfLayer),
             key=lambda layer: float(layer.root.global_pose.z),
         )
         return layers[self.target_layer_index]
 
-    def compute_reaching_pose(self, *, target_pose: Pose) -> Pose2D:
+    def compute_reaching_pose(
+        self, *, target_pose: Pose3Dimensional
+    ) -> Pose2Dimensional:
         """
         :param target_pose: What the robot reaches for, in the world frame.
         :return: Where the robot's base stands on the floor to reach ``target_pose``,
             :attr:`standing_distance` behind it along its x axis and facing along that
             axis.
         """
-        return Pose2D.from_pose(
-            (
-                target_pose.homogeneous_matrix
-                @ HomogeneousTransformationMatrix.from_xyz_rpy(
+        return Pose2Dimensional.from_pose(
+            pose=(
+                target_pose.to_coordinate_change()
+                @ HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=-self.standing_distance
                 )
             ).pose

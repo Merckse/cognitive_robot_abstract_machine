@@ -15,7 +15,6 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from krrood.patterns.path_enumeration import PathEnumeration
 
 from coraplex.demonstrations import RobotDemonstration
 from coraplex.plans.context_extensions import RobotAccess
@@ -30,13 +29,20 @@ from cramph.context import ContextExtension, StatechartContext
 from cramph.statechart import Statechart
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.datastructures.definitions import TorsoState
+from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.robots.hsrb import HSRB
 from semantic_digital_twin.robots.robot_parts import AbstractRobot
 from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
-from semantic_digital_twin.semantic_annotations.semantic_annotations import Milk
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix
-from krrood_spatial_math.spatial_types import Pose, Pose2D
+from semantic_digital_twin.semantic_annotations.semantic_annotations import (
+    Milk,
+    MilkCarton,
+)
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from krrood_spatial_math.spatial_types import Pose3Dimensional
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.specifications.connections import (
     Connection6DoFSpecification,
 )
@@ -60,17 +66,17 @@ if TYPE_CHECKING:
 # %% the scene
 
 
-class SceneFile(PathEnumeration):
+class SceneFile(StrEnum):
     """
-    The files the scene is built from, under the coraplex resources.
+    The files the scene is built from, as ``package://`` URIs.
     """
 
-    MILK = Path(__file__).resolve().parents[2] / "resources" / "objects" / "milk.stl"
+    MILK = "package://iai_objects/objects/milk.stl"
     """
     The mesh of the milk carton.
     """
 
-    DISHWASHER_TAB = (
+    DISHWASHER_TAB = str(
         Path(__file__).resolve().parents[2]
         / "resources"
         / "objects"
@@ -110,7 +116,7 @@ class CarriedObject:
     The class of the object in the ontology.
     """
 
-    mesh_file: Path
+    mesh_file: str
     """
     The mesh of the object.
     """
@@ -120,6 +126,14 @@ class CarriedObject:
     Where the object stands along the world's y-axis, on the counter and on the table,
     in meters.
     """
+
+
+class SceneAnnotation(StrEnum):
+    """
+    The names of the scene's annotations that are not named after their body.
+    """
+
+    MILK_CARTON = "milk_carton"
 
 
 # %% the demonstration
@@ -140,9 +154,11 @@ class MilkTransportDemonstration(RobotDemonstration):
 
     floor: BodySpecification = field(
         default_factory=lambda: BodySpecification.box(
-            SceneBody.FLOOR,
-            Scale(4.0, 4.0, 0.02),
-            parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(z=-0.01),
+            name=SceneBody.FLOOR,
+            scale=Scale(x=4.0, y=4.0, z=0.02),
+            parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                z=-0.01
+            ),
         )
     )
     """
@@ -151,9 +167,11 @@ class MilkTransportDemonstration(RobotDemonstration):
 
     counter: BodySpecification = field(
         default_factory=lambda: BodySpecification.box(
-            SceneBody.COUNTER,
-            Scale(0.6, 1.0, 0.75),
-            parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=1.0, z=0.375),
+            name=SceneBody.COUNTER,
+            scale=Scale(x=0.6, y=1.0, z=0.75),
+            parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=1.0, z=0.375
+            ),
         )
     )
     """
@@ -162,9 +180,11 @@ class MilkTransportDemonstration(RobotDemonstration):
 
     table: BodySpecification = field(
         default_factory=lambda: BodySpecification.box(
-            SceneBody.TABLE,
-            Scale(0.6, 1.0, 0.7),
-            parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=-1.0, z=0.35),
+            name=SceneBody.TABLE,
+            scale=Scale(x=0.6, y=1.0, z=0.7),
+            parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+                x=-1.0, z=0.35
+            ),
         )
     )
     """
@@ -190,8 +210,8 @@ class MilkTransportDemonstration(RobotDemonstration):
 
     standing_distance: float = 0.5
     """
-    How far from a carried object the robot's base stands to take it and to set it
-    down, in meters.
+    How far from a carried object the robot's base stands to take it and to set it down,
+    in meters.
     """
 
     torso_state_while_driving: TorsoState = TorsoState.HIGH
@@ -227,46 +247,59 @@ class MilkTransportDemonstration(RobotDemonstration):
         return WorldSpecification(objects=[self.floor, self.counter, self.table])
 
     def robot_specification(self) -> RobotSpecification:
-        return RobotSpecification(self.used_robot)
+        return RobotSpecification(semantic_annotation_type=self.used_robot)
 
-    def is_scene_populated(self, world: World) -> bool:
+    def is_scene_populated(self, *, world: World) -> bool:
         return all(
-            world.is_kinematic_structure_entity_in_world_by_name(carried_object.name)
+            world.is_kinematic_structure_entity_in_world_by_name(
+                name=carried_object.name
+            )
             for carried_object in self.carried_objects
         )
 
-    def populate_scene(self, world: World) -> None:
+    def populate_scene(self, *, world: World) -> None:
         """
         Stand the carried objects on the counter, free to be picked up.
         """
-        counter = world.get_body_by_name(SceneBody.COUNTER)
+        counter = world.get_body_by_name(name=SceneBody.COUNTER)
         for carried_object in self.carried_objects:
             graspable = SemanticAnnotationWithRootSpecification(
                 name=carried_object.name,
                 semantic_annotation_type=carried_object.annotation_type,
                 root_specification=BodySpecification.mesh(
-                    carried_object.name,
-                    str(carried_object.mesh_file),
+                    name=carried_object.name,
+                    filename=carried_object.mesh_file,
                     connection_specification=Connection6DoFSpecification(),
                 ),
-            ).spawn(world)
-            ContactParameters.create_for_grasped_object().apply_to([graspable.root])
+            ).spawn(world=world)
+            if isinstance(graspable, Milk):
+                with world.modify_world():
+                    graspable.carton = MilkCarton(
+                        name=PrefixedName(name=SceneAnnotation.MILK_CARTON),
+                        root=graspable.root,
+                    )
+                    world.add_semantic_annotation(semantic_annotation=graspable.carton)
+            ContactParameters.create_for_grasped_object().apply_to(
+                bodies=[graspable.root]
+            )
             graspable.root.parent_connection.origin = self.compute_resting_pose(
                 surface=counter, graspable=graspable, y=carried_object.y
-            ).homogeneous_matrix
+            ).to_coordinate_change()
 
-    def build_context_extensions(self, world: World) -> list[ContextExtension]:
+    def build_context_extensions(self, *, world: World) -> list[ContextExtension]:
         return [
             RobotAccess(
-                robot=world.get_semantic_annotations_by_type(self.used_robot)[0]
+                robot=world.get_semantic_annotations_by_type(
+                    semantic_annotation_type=self.used_robot
+                )[0]
             )
         ]
 
-    def build_statechart(self, context: StatechartContext) -> Statechart:
+    def build_statechart(self, *, context: StatechartContext) -> Statechart:
         """
-        Move the torso to :attr:`torso_state_while_driving`, park the arm, and carry each
-        carried object from the counter to the table, parking the arm again after setting
-        it down.
+        Move the torso to :attr:`torso_state_while_driving`, park the arm, and carry
+        each carried object from the counter to the table, parking the arm again after
+        setting it down.
         """
         hsrb = context.require_extension(extension_type=RobotAccess).robot
         statechart = Statechart(context=context)
@@ -287,7 +320,7 @@ class MilkTransportDemonstration(RobotDemonstration):
         )
         return statechart
 
-    def build_simulation(self, world: World) -> MujocoSim:
+    def build_simulation(self, *, world: World) -> MujocoSim:
         return MujocoSim(
             world=world,
             headless=self.headless,
@@ -298,7 +331,7 @@ class MilkTransportDemonstration(RobotDemonstration):
 
     def compute_resting_pose(
         self, *, surface: Body, graspable: IsGraspable, y: float = 0.0
-    ) -> Pose:
+    ) -> Pose3Dimensional:
         """
         :param surface: The counter or the table.
         :param graspable: A carried object.
@@ -308,17 +341,17 @@ class MilkTransportDemonstration(RobotDemonstration):
             faces it.
         """
         world = surface._world
-        surface_box = surface.collision.as_bounding_box_collection_in_frame(
-            world.root
+        surface_box = surface.collision.bounding_box_collection_in_frame(
+            reference_frame=world.root
         ).bounding_box()
-        graspable_box = graspable.root.collision.as_bounding_box_collection_in_frame(
-            graspable.root
+        graspable_box = graspable.root.collision.bounding_box_collection_in_frame(
+            reference_frame=graspable.root
         ).bounding_box()
         if surface_box.min_x > 0:
             x, yaw = surface_box.min_x + self.depth_behind_edge, 0.0
         else:
             x, yaw = surface_box.max_x - self.depth_behind_edge, np.pi
-        return Pose.from_xyz_rpy(
+        return Pose3Dimensional.from_xyz_rpy(
             x=x,
             y=y,
             z=surface_box.max_z - graspable_box.min_z,
@@ -337,16 +370,16 @@ class MilkTransportDemonstration(RobotDemonstration):
         """
         [arm] = robot.all_arms
         world = robot._world
-        graspable = world.get_semantic_annotation_by_name(carried_object.name)
+        graspable = world.get_semantic_annotation_by_name(name=carried_object.name)
         taking_pose = self._compute_standing_pose(
             object_pose=self.compute_resting_pose(
-                surface=world.get_body_by_name(SceneBody.COUNTER),
+                surface=world.get_body_by_name(name=SceneBody.COUNTER),
                 graspable=graspable,
                 y=carried_object.y,
             )
         )
         target = self.compute_resting_pose(
-            surface=world.get_body_by_name(SceneBody.TABLE),
+            surface=world.get_body_by_name(name=SceneBody.TABLE),
             graspable=graspable,
             y=carried_object.y,
         )
@@ -365,23 +398,25 @@ class MilkTransportDemonstration(RobotDemonstration):
             ParkArmsAction(arms=robot.all_arms),
         ]
 
-    def _compute_standing_pose(self, *, object_pose: Pose) -> Pose2D:
+    def _compute_standing_pose(
+        self, *, object_pose: Pose3Dimensional
+    ) -> Pose2Dimensional:
         """
         :param object_pose: Where a carried object stands or is set down.
         :return: Where the robot's base stands on the floor to reach the object there,
             :attr:`standing_distance` before it and facing it.
         """
-        return Pose2D.from_pose(
-            (
-                object_pose.homogeneous_matrix
-                @ HomogeneousTransformationMatrix.from_xyz_rpy(
+        return Pose2Dimensional.from_pose(
+            pose=(
+                object_pose.to_coordinate_change()
+                @ HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     x=-self.standing_distance
                 )
             ).pose
         )
 
     def _compute_grasp(
-        self, *, standing_pose: Pose2D, graspable: IsGraspable
+        self, *, standing_pose: Pose2Dimensional, graspable: IsGraspable
     ) -> GraspCandidate:
         """
         :param standing_pose: Where the robot stands to take ``graspable``.
@@ -393,12 +428,12 @@ class MilkTransportDemonstration(RobotDemonstration):
             graspable=graspable, standing_position=standing_pose, number_of_grasps=1
         )()
         graspable_T_raised_grasp = (
-            HomogeneousTransformationMatrix.from_xyz_rpy(
+            HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                 z=self.grasp_height, reference_frame=graspable.root
             )
             @ graspable.root._world.transform(
-                closest.grasp_pose, graspable.root
-            ).homogeneous_matrix
+                spatial_object=closest.grasp_pose, target_frame=graspable.root
+            ).to_coordinate_change()
         )
         return replace(closest, grasp_pose=graspable_T_raised_grasp.pose)
 

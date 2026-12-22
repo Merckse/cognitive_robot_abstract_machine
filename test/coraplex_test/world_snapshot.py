@@ -10,7 +10,7 @@ from semantic_digital_twin.collision_checking.collision_matrix import CollisionR
 from semantic_digital_twin.world import World
 
 
-@dataclass
+@dataclass(kw_only=True)
 class WorldSnapshot:
     """
     The model version, degree of freedom states and temporary collision rules of a world
@@ -40,7 +40,7 @@ class WorldSnapshot:
     """
 
     @classmethod
-    def capture(cls, world: World) -> Self:
+    def capture(cls, *, world: World) -> Self:
         """
         :param world: The world to capture.
         :return: A snapshot of the current model version and state of ``world``.
@@ -57,11 +57,11 @@ class WorldSnapshot:
         Roll back every model modification made since the snapshot was captured, then
         restore the captured degree of freedom states and temporary collision rules.
         """
-        self.world.rollback_to_version(self.model_version)
+        self.world.rollback_to_version(version=self.model_version)
         for degree_of_freedom_id, values in self.degree_of_freedom_states.items():
             self.world.state[degree_of_freedom_id] = values
         self.world.notify_state_change()
         collision_manager = self.world.collision_manager
         collision_manager.clear_temporary_rules()
-        collision_manager.extend_temporary_rule(self.temporary_collision_rules)
+        collision_manager.extend_temporary_rule(rules=self.temporary_collision_rules)
         collision_manager.update_collision_matrix()

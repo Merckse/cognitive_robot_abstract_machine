@@ -27,11 +27,11 @@ from demo_lab_cereal_to_shelf import (
     SpotOnSurface,
 )
 from krrood_spatial_math.spatial_types import (
-    HomogeneousTransformationMatrix,
-    Point3,
-    Pose,
-    Pose2D,
+    HomogeneousTransformationMatrix3Dimensional,
+    Point3Dimensional,
+    Pose3Dimensional,
 )
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Pringles
 from semantic_digital_twin.specifications.connections import (
@@ -72,7 +72,7 @@ class TidyUpBody(StrEnum):
     """
 
 
-@dataclass
+@dataclass(kw_only=True)
 class CylinderSize:
     """
     The size of an upright cylinder.
@@ -141,30 +141,32 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
     in meters.
     """
 
-    middle_wall_passage: Point3 = field(default_factory=lambda: Point3(2.4, 3.0, 0.0))
+    middle_wall_passage: Point3Dimensional = field(
+        default_factory=lambda: Point3Dimensional(2.4, 3.0, 0.0)
+    )
     """
     Where in the kitchen the robot passes the free end of the wall between the dining
     table and the trash can, on its way to the trash can and back.
     """
 
-    def populate_scene(self, world: World) -> None:
+    def populate_scene(self, *, world: World) -> None:
         """
         Differs from :meth:`LabCerealShelvingDemonstration.populate_scene` in also standing
         the chips on the dining table.
         """
         super().populate_scene(world)
-        table = world.get_semantic_annotation_by_name(SceneBody.DINING_TABLE).root
+        table = world.get_semantic_annotation_by_name(name=SceneBody.DINING_TABLE).root
         self.chips_start.spawn_object(
-            Pringles.get_annotation_specification(
+            specification=Pringles.get_annotation_specification(
                 name=TidyUpBody.CHIPS,
                 root_specification=BodySpecification.cylinder(
-                    TidyUpBody.CHIPS,
+                    name=TidyUpBody.CHIPS,
                     width=self.chips_size.diameter,
                     height=self.chips_size.height,
                     connection_specification=Connection6DoFSpecification(),
                 ),
             ),
-            table,
+            surface=table,
         )
 
     def create_steps(self, *, world: World, arm: Arm) -> list[StatechartNode | Match]:
@@ -180,7 +182,7 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
         if self.milk_on_layer is not None:
             steps.extend(
                 self.create_milk_fetching_steps(
-                    world=world, front=self.find_layer_front(world), arm=arm
+                    world=world, front=self.find_layer_front(world=world), arm=arm
                 )
             )
         return steps
@@ -195,18 +197,18 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             the robot stands there, driving past the middle wall to the trash can and
             letting go of the chips over its opening.
         """
-        chips = world.get_semantic_annotation_by_name(TidyUpBody.CHIPS)
+        chips = world.get_semantic_annotation_by_name(name=TidyUpBody.CHIPS)
         taking_pose = self.compute_reaching_pose(target_pose=chips.root.global_pose)
         [grasp] = GraspsByCloseness(
             graspable=chips, standing_position=taking_pose, number_of_grasps=1
         )()
-        trash_can = world.get_semantic_annotation_by_name(TidyUpBody.TRASH_CAN)
+        trash_can = world.get_semantic_annotation_by_name(name=TidyUpBody.TRASH_CAN)
         dropping_pose = self.compute_reaching_pose(
             target_pose=world.transform(
-                Pose.from_xyz_rpy(
+                spatial_object=Pose3Dimensional.from_xyz_rpy(
                     yaw=self.trash_approach_yaw, reference_frame=trash_can.root
                 ),
-                world.root,
+                target_frame=world.root,
             )
         )
         return [
@@ -219,7 +221,7 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             PlaceAction(
                 arm=arm,
                 graspable=chips,
-                goal_pose=self.compute_drop_pose(trash_can, grasp),
+                goal_pose=self.compute_drop_pose(trash_can=trash_can, grasp=grasp),
             ),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
@@ -236,7 +238,7 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             milk from the layer by the grasp closest to where the robot stands there, and
             setting it down on the dining table at :attr:`milk_target`.
         """
-        milk = world.get_semantic_annotation_by_name(SceneBody.MILK)
+        milk = world.get_semantic_annotation_by_name(name=SceneBody.MILK)
         lining_up_pose = front.compute_standing_pose(
             distance=self.shelf_lining_up_distance
         )
@@ -246,22 +248,24 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
         [grasp] = GraspsByCloseness(
             graspable=milk, standing_position=shelf_standing_pose, number_of_grasps=1
         )()
-        table = world.get_semantic_annotation_by_name(SceneBody.DINING_TABLE).root
+        table = world.get_semantic_annotation_by_name(name=SceneBody.DINING_TABLE).root
         setting_down_pose = self.compute_reaching_pose(
             target_pose=world.transform(
-                Pose.from_xyz_rpy(
+                spatial_object=Pose3Dimensional.from_xyz_rpy(
                     x=self.milk_target.x,
                     y=self.milk_target.y,
                     yaw=self.milk_target.yaw,
                     reference_frame=table,
                 ),
-                world.root,
+                target_frame=world.root,
             )
         )
         milk_on_table = replace(
             self.milk_target,
-            yaw=GraspApproach(grasp).compute_object_yaw(self.milk_target.yaw),
-        ).compute_resting_pose(table, milk.root)
+            yaw=GraspApproach(grasp=grasp).compute_object_yaw(
+                approach_yaw=self.milk_target.yaw
+            ),
+        ).compute_resting_pose(surface=table, body=milk.root)
         return [
             NavigateAction(
                 planar_goal_pose=self.compute_passage_pose(next_stop=lining_up_pose)
@@ -276,13 +280,17 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
             PlaceAction(
                 arm=arm,
                 graspable=milk,
-                goal_pose=world.transform(milk_on_table, world.root),
+                goal_pose=world.transform(
+                    spatial_object=milk_on_table, target_frame=world.root
+                ),
             ),
             ParkArmsAction(arms=[arm]),
             MoveTorsoAction(torso_state=TorsoState.LOW),
         ]
 
-    def compute_drop_pose(self, trash_can: TrashCan, grasp: GraspCandidate) -> Pose:
+    def compute_drop_pose(
+        self, *, trash_can: TrashCan, grasp: GraspCandidate
+    ) -> Pose3Dimensional:
         """
         :param trash_can: The trash can the held object is dropped into.
         :param grasp: The grasp the object is held by.
@@ -295,22 +303,24 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
         over_the_opening = SpotOnSurface(
             x=0.0,
             y=0.0,
-            yaw=GraspApproach(grasp).compute_object_yaw(self.trash_approach_yaw),
+            yaw=GraspApproach(grasp=grasp).compute_object_yaw(
+                approach_yaw=self.trash_approach_yaw
+            ),
         )
         on_the_rim = over_the_opening.compute_resting_pose(
-            trash_can.root, grasp.graspable.root
+            surface=trash_can.root, body=grasp.graspable.root
         )
         return world.transform(
-            (
-                HomogeneousTransformationMatrix.from_xyz_rpy(
+            spatial_object=(
+                HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
                     z=self.drop_clearance, reference_frame=trash_can.root
                 )
-                @ on_the_rim.homogeneous_matrix
+                @ on_the_rim.to_coordinate_change()
             ).pose,
-            world.root,
+            target_frame=world.root,
         )
 
-    def compute_passage_pose(self, *, next_stop: Pose2D) -> Pose2D:
+    def compute_passage_pose(self, *, next_stop: Pose2Dimensional) -> Pose2Dimensional:
         """
         :param next_stop: Where the robot drives on to, in the map frame.
         :return: Where the robot's base passes :attr:`middle_wall_passage`, facing
@@ -318,7 +328,7 @@ class LabTidyUpDemonstration(LabCerealShelvingDemonstration):
         """
         passage_x, passage_y = (self.map_T_scene @ self.middle_wall_passage).to_np()[:2]
         next_x, next_y = float(next_stop.x), float(next_stop.y)
-        return Pose2D.from_xy_yaw(
+        return Pose2Dimensional.from_xy_yaw(
             x=float(passage_x),
             y=float(passage_y),
             yaw=float(np.arctan2(next_y - passage_y, next_x - passage_x)),

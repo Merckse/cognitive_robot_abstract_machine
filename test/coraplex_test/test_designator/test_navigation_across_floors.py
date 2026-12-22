@@ -13,7 +13,10 @@ from coraplex.robot_plans.actions.core.exceptions import (
 from coraplex.robot_plans.actions.core.navigation import (
     PathPlanningNavigateAction,
 )
-from krrood_spatial_math.spatial_types import HomogeneousTransformationMatrix, Pose2D
+from krrood_spatial_math.spatial_types import (
+    HomogeneousTransformationMatrix3Dimensional,
+)
+from krrood_spatial_math.spatial_types_2_dimensional import Pose2Dimensional
 from semantic_digital_twin.predefined_maps.kitchen_environment import (
     KitchenEnvironment,
 )
@@ -43,8 +46,10 @@ def kitchen_lab() -> World:
     world = WorldSpecification(world_source=KitchenEnvironment()).create_world()
     RobotSpecification(
         semantic_annotation_type=HSRB,
-        odometry_T_robot_start=HomogeneousTransformationMatrix.from_xyz_rpy(x=0.4),
-    ).spawn(world)
+        odometry_T_robot_start=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=0.4
+        ),
+    ).spawn(world=world)
     return world
 
 
@@ -54,15 +59,19 @@ def planned_positions(world: World) -> np.ndarray:
     :return: The x and y of the start and of the poses a drive from the kitchen into the
         living room goes through.
     """
-    [robot] = world.get_semantic_annotations_by_type(HSRB)
+    [robot] = world.get_semantic_annotations_by_type(semantic_annotation_type=HSRB)
     action = PathPlanningNavigateAction(
-        planar_goal_pose=Pose2D.from_xy_yaw(x=3.7, y=3.2, reference_frame=world.root),
+        planar_goal_pose=Pose2Dimensional.from_xy_yaw(
+            x=3.7, y=3.2, reference_frame=world.root
+        ),
         obstacle_clearance=0.05,
     )
     expand(action, robot_extensions(robot))
     start = robot.root.global_pose.position.to_np()[:2]
     positions = [
-        world.transform(pose.pose, world.root).position.to_np()[:2]
+        world.transform(
+            spatial_object=pose.pose, target_frame=world.root
+        ).position.to_np()[:2]
         for pose in action._path()
     ]
     return np.array([start, *positions], dtype=float)
@@ -88,16 +97,18 @@ def test_path_leads_around_an_obstacle_on_the_straight_line(kitchen_lab):
     obstacle_position = np.array([2.0, 1.55])
     side_length = 0.3
     BodySpecification.box(
-        "obstacle",
-        Scale(side_length, side_length, 1.0),
-        Color(hue=0.0, saturation=1.0, value=1.0),
+        name="obstacle",
+        scale=Scale(x=side_length, y=side_length, z=1.0),
+        color=Color(hue=0.0, saturation=1.0, value=1.0),
     ).spawn(
-        kitchen_lab,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            *obstacle_position, 0.5
+        world=kitchen_lab,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=obstacle_position[0], y=obstacle_position[1], z=0.5
         ),
     )
-    [robot] = kitchen_lab.get_semantic_annotations_by_type(HSRB)
+    [robot] = kitchen_lab.get_semantic_annotations_by_type(
+        semantic_annotation_type=HSRB
+    )
 
     positions = planned_positions(kitchen_lab)
 
@@ -122,17 +133,17 @@ def spawn_box_ahead_of_robot(*, world: World, distance: float) -> float:
     :param distance: How far the center of the base is from the box, along x.
     :return: The side length of the box.
     """
-    [robot] = world.get_semantic_annotations_by_type(HSRB)
+    [robot] = world.get_semantic_annotations_by_type(semantic_annotation_type=HSRB)
     side_length = 0.3
     start = robot.root.global_pose.position.to_np()[:2]
     BodySpecification.box(
-        "obstacle_at_start",
-        Scale(side_length, side_length, 1.0),
-        Color(hue=0.0, saturation=1.0, value=1.0),
+        name="obstacle_at_start",
+        scale=Scale(x=side_length, y=side_length, z=1.0),
+        color=Color(hue=0.0, saturation=1.0, value=1.0),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-            start[0] + distance + side_length / 2, start[1], 0.5
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=start[0] + distance + side_length / 2, y=start[1], z=0.5
         ),
     )
     return side_length
@@ -143,7 +154,9 @@ def test_drive_leaves_an_obstacle_closer_than_the_clearance(kitchen_lab):
     A base that starts between its radius and the clearance from a box drives away from
     it and to the goal, without touching the box.
     """
-    [robot] = kitchen_lab.get_semantic_annotations_by_type(HSRB)
+    [robot] = kitchen_lab.get_semantic_annotations_by_type(
+        semantic_annotation_type=HSRB
+    )
     base_radius = robot.mobile_base.base_radius
     side_length = spawn_box_ahead_of_robot(
         world=kitchen_lab, distance=base_radius + 0.03
@@ -179,12 +192,14 @@ def spawn_box_beyond_goal(
     """
     box_center = np.array([3.7 + distance + side_length / 2, 3.2])
     BodySpecification.box(
-        "obstacle_at_goal",
-        Scale(side_length, side_length, 1.0),
-        Color(hue=0.0, saturation=1.0, value=1.0),
+        name="obstacle_at_goal",
+        scale=Scale(x=side_length, y=side_length, z=1.0),
+        color=Color(hue=0.0, saturation=1.0, value=1.0),
     ).spawn(
-        world,
-        parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(*box_center, 0.5),
+        world=world,
+        parent_T_self=HomogeneousTransformationMatrix3Dimensional.from_xyz_rpy(
+            x=box_center[0], y=box_center[1], z=0.5
+        ),
     )
     return box_center
 
@@ -194,7 +209,9 @@ def test_drive_reaches_a_goal_closer_to_an_obstacle_than_the_clearance(kitchen_l
     A goal between the base's radius and the clearance from a box is reached, the last
     stretch driven straight in, without touching the box.
     """
-    [robot] = kitchen_lab.get_semantic_annotations_by_type(HSRB)
+    [robot] = kitchen_lab.get_semantic_annotations_by_type(
+        semantic_annotation_type=HSRB
+    )
     base_radius = robot.mobile_base.base_radius
     side_length = 0.3
     box_center = spawn_box_beyond_goal(
@@ -216,7 +233,9 @@ def test_goal_within_the_base_radius_of_an_obstacle_is_refused(kitchen_lab):
     A goal closer to a box than the base's radius cannot be stood at, whatever the
     clearance.
     """
-    [robot] = kitchen_lab.get_semantic_annotations_by_type(HSRB)
+    [robot] = kitchen_lab.get_semantic_annotations_by_type(
+        semantic_annotation_type=HSRB
+    )
     spawn_box_beyond_goal(
         world=kitchen_lab, distance=robot.mobile_base.base_radius - 0.05
     )
